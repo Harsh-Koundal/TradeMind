@@ -449,7 +449,9 @@ switch remain independent.
 - The simulated clock moves from open to close. Only bars fully inside the
   window and completed by capture time are included. Daily NSE labels at
   midnight IST are mapped to the standard 09:15–15:30 session. Other timestamps
-  are used as stored. Invalid ranges and overlapping candles are rejected.
+  are used as stored. Both series share one capture cutoff. Replay rejects
+  overlapping candles, invalid price ranges and durations inconsistent with
+  the declared interval.
 - Indicators warm up inside the requested window. At each close, strategies
   receive only completed price and reference bars. An active signal can trade
   once at the next recorded open if still valid. No same-bar executions or

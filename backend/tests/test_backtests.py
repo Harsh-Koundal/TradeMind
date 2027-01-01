@@ -251,3 +251,51 @@ def test_risk_limit_and_invalid_history(api_client: TestClient, history: Engine)
     with history.begin() as conn:
         conn.execute(update(OHLCVCandleRecord).values(high=100))
     assert api_client.post(ROOT, json=payload()).status_code == 409
+
+
+def test_early_close_cannot_expose_future_prices(api_client: TestClient, history: Engine) -> None:
+    # The third bar generates a BUY. A bad timestamp must not make it visible
+    # before the end of its declared five-minute interval.
+    with history.begin() as conn:
+        conn.execute(
+            update(OHLCVCandleRecord)
+            .where(OHLCVCandleRecord.open_time == START + timedelta(minutes=10))
+            .values(close_time=START + timedelta(minutes=11))
+        )
+    response = api_client.post(ROOT, json=payload(end=(START + timedelta(minutes=12)).isoformat()))
+    assert response.status_code == 409
+    assert api_client.get(ROOT).json() == []
+
+
+def test_reference_and_instrument_share_capture_time(
+    api_client: TestClient, history: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Session(history) as db, db.begin():
+        key = uuid4()
+        db.add(
+            InstrumentRecord(id=key, symbol="NIFTYBEES", exchange="NSE", name="Ref", currency="INR")
+        )
+        db.flush()
+        for index in range(4):
+            at = START + timedelta(minutes=index * 5)
+            db.add(
+                OHLCVCandleRecord(
+                    instrument_id=key,
+                    interval="FIVE_MINUTE",
+                    open_time=at,
+                    close_time=at + timedelta(minutes=5),
+                    open=Decimal(10),
+                    close=Decimal(10),
+                    high=Decimal(11),
+                    low=Decimal(9),
+                    volume=100,
+                    provider="fixture",
+                )
+            )
+    times = iter([START + timedelta(minutes=19), START + timedelta(minutes=20)])
+    monkeypatch.setattr("trademind.services.backtests.utc_now", lambda: next(times))
+    response = api_client.post(ROOT, json=payload())
+    assert response.status_code == 201, response.text
+    inputs = response.json()["inputs"]
+    assert len(inputs["bars"]) == len(inputs["reference"]) == 3
+    assert inputs["bars"][-1]["close_time"] == inputs["reference"][-1]["close_time"]

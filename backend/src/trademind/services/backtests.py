@@ -22,6 +22,7 @@ from trademind.domain.enums import CandleInterval
 from trademind.domain.money import MAX_ABS_QUANTITY
 from trademind.domain.portfolio import Entry
 from trademind.market_data.calendar import IST, NSE_SESSION_CLOSE, NSE_SESSION_OPEN
+from trademind.market_data.provider import INTERVAL_DURATION_MINUTES
 from trademind.research.models import CompletedCandleBar
 from trademind.research.strategies.base import StrategyRegistry
 from trademind.services.replay import Replay
@@ -32,12 +33,12 @@ MAX_BARS = 500
 
 
 def _bars(
-    db: Session, key: UUID, provider: str, request: BacktestRequest
+    db: Session, key: UUID, provider: str, request: BacktestRequest, cutoff: datetime
 ) -> list[CompletedCandleBar]:
     # Daily feeds can label the session with midnight IST, before its actual open.
     daily = request.interval == CandleInterval.ONE_DAY and request.exchange == "NSE"
     start = request.start - timedelta(hours=9, minutes=15) if daily else request.start
-    end = min(utc_now(), request.end)
+    duration = timedelta(minutes=INTERVAL_DURATION_MINUTES[request.interval])
     candles = db.scalars(
         select(Candle)
         .where(
@@ -45,7 +46,7 @@ def _bars(
             Candle.provider == provider,
             Candle.interval == request.interval.value,
             Candle.open_time >= start,
-            Candle.close_time <= end,
+            Candle.close_time <= cutoff,
         )
         .order_by(Candle.open_time)
         .limit(MAX_BARS + 2)
@@ -64,10 +65,10 @@ def _bars(
                     ).astimezone(UTC),
                 }
             )
-        if bar.open_time < request.start or bar.close_time > end:
+        if bar.open_time < request.start or bar.close_time > cutoff:
             continue
         if (
-            bar.close_time <= bar.open_time
+            bar.close_time - bar.open_time != duration
             or (bars and bar.open_time < bars[-1].close_time)
             or not bar.low <= bar.open <= bar.high
             or not bar.low <= bar.close <= bar.high
@@ -114,7 +115,8 @@ def _capture(
         or request.lots * mapping.lot_size > MAX_ABS_QUANTITY
     ):
         raise ConflictError("Requested lots exceed the paper execution capacity.")
-    bars = _bars(db, inst.id, provider, request)
+    cutoff = min(utc_now(), request.end)
+    bars = _bars(db, inst.id, provider, request, cutoff)
     if len(bars) < 2:
         raise ConflictError("At least two completed candles are required.")
     reference_id = db.scalar(
@@ -124,7 +126,7 @@ def _capture(
             Instrument.currency == "INR",
         )
     )
-    reference = _bars(db, reference_id, provider, request) if reference_id else []
+    reference = _bars(db, reference_id, provider, request, cutoff) if reference_id else []
     return Inputs(
         engine_version=ENGINE_VERSION,
         instrument_id=inst.id,
