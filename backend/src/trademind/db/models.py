@@ -12,6 +12,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -444,3 +445,76 @@ class MarketDataSyncRunRecord(Base):
         default=utc_now,
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SignalCandidateRecord(Base):
+    """Persisted Phase 2 research signal candidate (BUY/SELL/HOLD — never an order)."""
+
+    __tablename__ = "signal_candidates"
+    __table_args__ = (
+        CheckConstraint("action IN ('BUY', 'SELL', 'HOLD')", name="valid_action"),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'EXPIRED', 'INSUFFICIENT_DATA')",
+            name="valid_status",
+        ),
+        CheckConstraint(
+            "confidence >= 0 AND confidence <= 1",
+            name="confidence_bounds",
+        ),
+        CheckConstraint("is_experimental = true", name="experimental_only"),
+        CheckConstraint(
+            "interval IN ('ONE_MINUTE', 'THREE_MINUTE', 'FIVE_MINUTE', 'TEN_MINUTE', "
+            "'FIFTEEN_MINUTE', 'THIRTY_MINUTE', 'ONE_HOUR', 'ONE_DAY')",
+            name="valid_interval",
+        ),
+        Index("ix_signal_candidates_symbol_time", "instrument_id", "as_of_time"),
+        Index("ix_signal_candidates_strategy", "strategy_id", "strategy_version"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    instrument_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("instruments.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    interval: Mapped[str] = mapped_column(String(24), nullable=False)
+    strategy_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy_version: Mapped[str] = mapped_column(String(24), nullable=False)
+    config_hash: Mapped[str] = mapped_column(String(32), nullable=False)
+    is_experimental: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    action: Mapped[str] = mapped_column(String(8), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4, asdecimal=True), nullable=False)
+    summary: Mapped[str] = mapped_column(String(1000), nullable=False)
+    factors: Mapped[list[dict[str, object]]] = mapped_column(JSON, nullable=False, default=list)
+    missing_data: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    indicators: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    reference_close: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4, asdecimal=True),
+        nullable=True,
+    )
+    atr_at_signal: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4, asdecimal=True),
+        nullable=True,
+    )
+    as_of_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    candle_open_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    candle_close_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
+    instrument: Mapped[InstrumentRecord] = relationship()

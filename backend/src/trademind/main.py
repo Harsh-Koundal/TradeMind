@@ -18,6 +18,7 @@ from trademind.db.session import build_engine, create_session_factory
 from trademind.market_data.factory import build_market_data_provider, build_nse_calendar
 from trademind.market_data.provider import MarketDataProvider
 from trademind.services.market_data import MarketDataService
+from trademind.services.research import ResearchService
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ def create_app(
         calendar=calendar,
         settings=resolved_settings,
     )
+    research_service = ResearchService()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -78,7 +80,7 @@ def create_app(
         version=resolved_settings.APP_VERSION,
         description=(
             "Locally hosted, single-user algorithmic stock research and paper trading "
-            "platform foundation (Phase 1 — read-only market data, PAPER mode only)."
+            "platform foundation (Phase 2 — deterministic TA & research strategies, PAPER mode only)."
         ),
         lifespan=lifespan,
     )
@@ -89,6 +91,7 @@ def create_app(
     app.state.nse_calendar = calendar
     app.state.market_data_provider = resolved_provider
     app.state.market_data_service = market_data_service
+    app.state.research_service = research_service
 
     if resolved_settings.CORS_ORIGINS:
         app.add_middleware(

@@ -11,6 +11,7 @@ from trademind.core.config import Settings
 from trademind.db.session import session_scope
 from trademind.market_data.calendar import NSEMarketCalendar
 from trademind.services.market_data import MarketDataService
+from trademind.services.research import ResearchService
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -37,3 +38,8 @@ def get_market_data_service(request: Request) -> MarketDataService:
 def get_nse_calendar(request: Request) -> NSEMarketCalendar:
     """Return the app-scoped NSEMarketCalendar."""
     return cast(NSEMarketCalendar, request.app.state.nse_calendar)
+
+
+def get_research_service(request: Request) -> ResearchService:
+    """Return the app-scoped ResearchService."""
+    return cast(ResearchService, request.app.state.research_service)

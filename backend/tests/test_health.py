@@ -71,7 +71,8 @@ def test_system_info_reports_phase0_capabilities(api_client: TestClient) -> None
     assert body["localhost_only"] is True
     caps = body["capabilities"]
     assert caps["paper_mode_only"] is True
-    assert caps["strategies"] is False
+    assert caps["market_data"] is True
+    assert caps["strategies"] is True
     assert caps["ai_research"] is False
     assert caps["broker_execution"] is False
     assert caps["live_trading"] is False

@@ -26,7 +26,7 @@ const mockInfo: SystemInfoResponse = {
   app_name: 'TradeMind AI',
   version: '0.1.0',
   environment: 'development',
-  phase: 'Phase 1 — Market Data Foundation',
+  phase: 'Phase 2 — TA & Research Strategies',
   execution_mode: 'PAPER',
   supported_execution_modes: ['PAPER'],
   default_base_currency: 'USD',
@@ -35,7 +35,7 @@ const mockInfo: SystemInfoResponse = {
     paper_mode_only: true,
     localhost_only_default: true,
     market_data: true,
-    strategies: false,
+    strategies: true,
     ai_research: false,
     broker_execution: false,
     live_trading: false,
@@ -75,7 +75,7 @@ describe('App', () => {
     expect(screen.getByText('Paper Mode Only')).toBeInTheDocument()
     expect(screen.getByText('Database connection is healthy.')).toBeInTheDocument()
     expect(screen.getByText('Live real-money trading')).toBeInTheDocument()
-    expect(screen.getAllByText('Disabled')).toHaveLength(4)
+    expect(screen.getAllByText('Disabled')).toHaveLength(3)
   })
 
   it('displays degraded state when /ready returns HTTP 503', async () => {

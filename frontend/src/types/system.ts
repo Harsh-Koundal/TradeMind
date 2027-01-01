@@ -25,7 +25,7 @@ export interface PlatformCapabilities {
   paper_mode_only: true
   localhost_only_default: boolean
   market_data: boolean
-  strategies: false
+  strategies: boolean
   ai_research: false
   broker_execution: false
   live_trading: false

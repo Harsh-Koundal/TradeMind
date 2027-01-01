@@ -184,7 +184,7 @@ class PlatformCapabilities(DomainModel):
     paper_mode_only: Literal[True] = True
     localhost_only_default: bool = True
     market_data: Literal[True] = True
-    strategies: Literal[False] = False
+    strategies: Literal[True] = True
     ai_research: Literal[False] = False
     broker_execution: Literal[False] = False
     live_trading: Literal[False] = False
@@ -196,7 +196,7 @@ class SystemInfoResponse(DomainModel):
     app_name: str
     version: str
     environment: str
-    phase: str = "Phase 1 — Market Data Foundation"
+    phase: str = "Phase 2 — TA & Research Strategies"
     execution_mode: Literal[ExecutionMode.PAPER] = ExecutionMode.PAPER
     supported_execution_modes: list[ExecutionMode] = Field(
         default_factory=lambda: [ExecutionMode.PAPER]
