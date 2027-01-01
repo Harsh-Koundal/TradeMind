@@ -42,6 +42,7 @@ class Entry(BaseModel):
     sequence: int
     order_id: UUID | None
     fee: Decimal
+    tax: Decimal
     request_id: UUID
     kind: str
     instrument_id: UUID | None

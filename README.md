@@ -2,7 +2,7 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 4 — Risk controls and simulated order execution**
+> **Phase 5 — Historical replay and strategy comparisons**
 > All balances and transactions are simulated. Broker access remains read-only.
 
 ---
@@ -250,7 +250,7 @@ curl http://127.0.0.1:8000/api/v1/market-data/freshness
 cd backend
 # Apply migrations
 .venv/bin/alembic upgrade head
-# Only on a disposable database, as this loses order state
+# Only on a disposable database, as this loses backtest reports and tax attribution
 .venv/bin/alembic downgrade -1
 # Check current revision
 .venv/bin/alembic current
@@ -262,6 +262,7 @@ Database tables (all monetary columns fixed-precision `Numeric(18, 4)`, quantiti
 - Phase 2 (`20270101_0003`): `signal_candidates`
 - Phase 3 (`20270101_0004`): `portfolio_ledger`, reservation and accounting columns on paper accounts and positions
 - Phase 4 (`20270101_0005`): order tracking, fill references, fees and kill switch
+- Phase 5 (`20270101_0006`): `backtest_runs` and separate transaction tax in `portfolio_ledger`
 
 ## Virtual INR portfolio
 
@@ -310,7 +311,7 @@ has a null price and timestamp and uses cost basis for valuation.
 
 ## Phase 4 paper orders
 
-Upgrade to `20270101_0005` before starting the backend. The migration takes table locks
+Paper orders require at least `20270101_0005`. The migration takes table locks
 and adds indexes on orders and fills. Existing orders without an expiry remain outside
 the OMS. Verify `GET /api/v1/orders` and `GET /api/v1/orders/kill-switch` after upgrade.
 Before rolling back, stop submissions, cancel all active orders and back up the database.
@@ -391,6 +392,107 @@ advances the cursor without filling. Call process again to advance queued events
 The lot cap models liquidity independently per order. Quote volume is not used.
 Order, fill, reservations, positions and ledger changes commit together.
 
+## Phase 5 historical replay
+
+Back up the database and upgrade to `20270101_0006` before starting the backend.
+Adding the nonnegative tax column takes a ledger table lock. Existing entries
+default to zero tax. Verify `alembic current` and `GET /api/v1/backtests`. A
+downgrade removes reports and tax attribution but leaves the isolated paper
+accounts and journals. Prefer a forward fix or restore a consistent backup.
+
+Sync the instrument catalog and import historical candles from the configured
+provider first. Replay uses only local data. One synchronous request covers a
+single INR instrument and 2–500 completed bars. The optional NIFTYBEES series
+for relative strength has the same bound. Use timezone-aware timestamps.
+
+| Method | Endpoint | Result |
+|---|---|---|
+| POST | `/api/v1/backtests` | Create and save a complete report (201) |
+| GET | `/api/v1/backtests?limit=20&offset=0` | List recent runs |
+| GET | `/api/v1/backtests/{id}` | Read inputs, equity curves, fills, rejection reasons and comparisons |
+| POST | `/api/v1/backtests/{id}/replay` | Create a new run with the saved inputs (201) |
+| GET | `/api/v1/backtests/{id}/ledger/{portfolio}?limit=50&after=0` | Read immutable entries by strategy ID, `cash_only` or `buy_and_hold` |
+
+Example request with explicit simulation assumptions
+
+```json
+{
+  "symbol": "NIFTYBEES",
+  "exchange": "NSE",
+  "interval": "ONE_DAY",
+  "start": "2026-01-01T00:00:00+05:30",
+  "end": "2026-12-31T23:59:59+05:30",
+  "starting_capital": "10000",
+  "lots": 1,
+  "strategies": {
+    "momentum_roc_rsi_volume": {"momentum_period": 10},
+    "trend_following_ema_macd": {}
+  },
+  "costs": {
+    "fee_bps": 1,
+    "buy_tax_bps": 1,
+    "sell_tax_bps": 1,
+    "spread_bps": 2,
+    "slippage_bps": 1
+  }
+}
+```
+
+Omit `strategies` to evaluate all registered strategies with their defaults.
+Capital defaults to `PORTFOLIO_STARTING_CAPITAL`. Each strategy and benchmark
+starts with its own cash, account, position and ledger. All are saved together
+or rolled back together. The operational portfolio, quotes, orders and kill
+switch remain independent.
+
+### Timing and execution assumptions
+
+- The simulated clock moves from open to close. Only bars fully inside the
+  window and completed by capture time are included. Daily NSE labels at
+  midnight IST are mapped to the standard 09:15–15:30 session. Other timestamps
+  are used as stored. Invalid ranges and overlapping candles are rejected.
+- Indicators warm up inside the requested window. At each close, strategies
+  receive only completed price and reference bars. An active signal can trade
+  once at the next recorded open if still valid. No same-bar executions or
+  forced exits at the end. Inspect missing sessions and corporate actions in
+  the source data. Replay cannot recover historical revisions or missing bars.
+- Long-only, one fixed-size position. BUY enters when flat and SELL exits fully.
+  Size defaults to one lot and cannot exceed `PAPER_LOTS_PER_EVENT`. The
+  instrument's catalog lot and tick sizes at capture are held fixed throughout.
+  The Phase 4 risk engine checks cash, shares, sizing, exposure and loss limits.
+- Costs above are the per-request defaults. All five rates are illustrative
+  integer basis points (0–1000). They are simulation assumptions, with no
+  claim to represent statutory rates or an actual brokerage tariff. One basis
+  point is 0.01%. Half the spread plus slippage moves the open adversely before
+  tick rounding. Commission applies per lot and side-specific transaction tax
+  applies to executed notional. Both round half-even to four INR decimals.
+  Buy charges increase basis and sell charges reduce proceeds.
+- A candidate price and quantity are fixed at the open. At close, the engine
+  rejects fills outside the observed range or above total bar volume. It never
+  clips prices to favorable extremes. Fill times record the open and ledger
+  timestamps record confirmation at close. This is an OHLCV approximation
+  without order-book depth or intrabar sequencing.
+
+### Metrics and reproducibility
+
+Cash earns zero interest. Buy-and-hold attempts the same lot size at the first
+open under identical execution and cost assumptions and holds until the final
+mark. If the purchase fails, the benchmark stays in cash and records the reason.
+Equity includes open positions marked to the close without hypothetical exit
+fees. Excess returns are differences in percentage points against each benchmark.
+
+Net return is the percentage change from opening capital. Maximum drawdown is
+the largest percentage fall from the running peak, including initial capital.
+Turnover is gross buy plus sell notional divided by initial capital, expressed
+as a percentage. Win rate counts positive closed trades over all closed trades.
+Average profit and signed average loss use their respective subsets. Expectancy
+is mean net realized INR per closed trade, including breakevens. Empty samples
+return null.
+
+The report freezes candles, reference data, strategy parameters and versions,
+risk limits, instrument rules and costs. A SHA-256 fingerprint identifies those
+inputs. Replays verify the fingerprint and versions, reuse the saved data and
+allocate fresh account and run IDs. Numeric results are decimal strings.
+
 ## Running Tests & Checks
 
 ### Backend
@@ -414,10 +516,9 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 4)
+## Explicit Non-Goals (Through Phase 5)
 
 The following are intentionally **not** implemented yet:
-- Backtesting engines
 - AI/LLM research pipelines
 - Broker order execution or real-money transactions (`LIVE` mode)
 - Multi-user authentication (single-user localhost-only foundation)

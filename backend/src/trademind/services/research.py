@@ -54,7 +54,7 @@ def build_default_strategy_registry() -> StrategyRegistry:
     )
 
 
-def _to_bar(record: OHLCVCandleRecord) -> CompletedCandleBar:
+def to_completed_bar(record: OHLCVCandleRecord) -> CompletedCandleBar:
     return CompletedCandleBar(
         open_time=_as_utc(record.open_time),
         close_time=_as_utc(record.close_time),
@@ -123,7 +123,7 @@ class ResearchService:
             )
         )
         rows.reverse()
-        return [_to_bar(r) for r in rows]
+        return [to_completed_bar(r) for r in rows]
 
     def _load_benchmark_bars(
         self,

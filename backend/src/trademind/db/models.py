@@ -586,6 +586,9 @@ class PortfolioEntry(Base):
         Index("ix_ledger_account_sequence", "account_id", "sequence"),
     )
     order_id: Mapped[UUID | None] = mapped_column(Uuid)
+    tax: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), CheckConstraint("tax >= 0", name="tax_bounds"), server_default="0"
+    )
     fee: Mapped[Decimal] = mapped_column(
         Numeric(18, 4), CheckConstraint("fee >= 0", name="fee_bounds"), server_default="0"
     )
@@ -602,3 +605,16 @@ class PortfolioEntry(Base):
     basis_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     realized_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class BacktestRun(Base):
+    """Frozen replay inputs and results. Each portfolio has a separate PAPER account."""
+
+    __tablename__ = "backtest_runs"
+    __table_args__ = (Index("ix_backtest_created", "created_at", "id"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    symbol: Mapped[str] = mapped_column(String(32))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    inputs: Mapped[dict[str, object]] = mapped_column(JSON)
+    results: Mapped[dict[str, object]] = mapped_column(JSON)

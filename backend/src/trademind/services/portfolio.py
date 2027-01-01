@@ -35,9 +35,11 @@ def rounded(value: Decimal) -> Decimal:
     return value.quantize(MONEY_SCALE, rounding=ROUND_HALF_EVEN)
 
 
-def _entry(kind: str, request_id: UUID) -> PortfolioEntry:
+def new_entry(account_id: UUID, kind: str, request_id: UUID) -> PortfolioEntry:
     return PortfolioEntry(
-        account_id=ACCOUNT_ID,
+        account_id=account_id,
+        fee=ZERO,
+        tax=ZERO,
         kind=kind,
         request_id=request_id,
         cash_delta=ZERO,
@@ -74,7 +76,7 @@ def lock_account(db: Session, settings: Settings) -> Account:
         .execution_options(populate_existing=True)
     ).one()
     if created:
-        opening = _entry("OPEN", uuid4())
+        opening = new_entry(account.id, "OPEN", uuid4())
         opening.cash_delta = capital
         db.add(opening)
         db.flush()
@@ -108,8 +110,12 @@ def _position(db: Session, instrument_id: UUID, *, releasing: bool) -> Position:
     return position
 
 
-def _trade(account: Account, position: Position, tx: TradePosting, entry: PortfolioEntry) -> None:
-    amount = rounded(tx.quantity * tx.price) + (entry.fee if tx.kind == "BUY" else -entry.fee)
+def book_trade(
+    account: Account, position: Position, tx: TradePosting, entry: PortfolioEntry
+) -> None:
+    """Apply the same weighted-average cost and net cash deltas to any paper account."""
+    charges = entry.fee + entry.tax
+    amount = rounded(tx.quantity * tx.price) + (charges if tx.kind == "BUY" else -charges)
     if not ZERO < amount <= MAX_ABS_MONEY:
         raise ConflictError("Trade value outside supported precision.")
     entry.price = tx.price
@@ -160,7 +166,7 @@ def apply_posting(
         )
     ):
         raise ConflictError("Request already recorded.")
-    entry = _entry(tx.kind, tx.request_id)
+    entry = new_entry(account.id, tx.kind, tx.request_id)
     entry.order_id = order_id
     entry.fee = fee
     if account.kill_switch and not tx.kind.startswith("RELEASE"):
@@ -175,7 +181,7 @@ def apply_posting(
                 tx.quantity if tx.kind == "RESERVE_SHARES" else -tx.quantity
             )
         else:
-            _trade(account, position, tx, entry)
+            book_trade(account, position, tx, entry)
         position.reserved_shares += entry.reserved_shares_delta
         if order_id is None and entry.reserved_shares_delta < 0:
             held = (
