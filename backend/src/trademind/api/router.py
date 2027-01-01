@@ -4,9 +4,11 @@ from fastapi import APIRouter
 
 from trademind.api.routes.health import system_router
 from trademind.api.routes.market_data import market_data_router
+from trademind.api.routes.portfolio import portfolio_router
 from trademind.api.routes.research import research_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(system_router)
 api_v1_router.include_router(market_data_router)
 api_v1_router.include_router(research_router)
+api_v1_router.include_router(portfolio_router)

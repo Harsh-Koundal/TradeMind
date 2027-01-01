@@ -10,6 +10,7 @@ Key safety invariants enforced at startup:
 """
 
 import json
+from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
@@ -18,6 +19,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from trademind.domain.enums import Currency, ExecutionMode, MarketDataProviderName
+from trademind.domain.money import MoneyAmount
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 POSTGRES_SCHEMES = frozenset({"postgresql", "postgresql+psycopg", "postgresql+psycopg2"})
@@ -60,6 +62,7 @@ class Settings(BaseSettings):
     LOG_FORMAT: Literal["json", "console"] = "json"
 
     DEFAULT_BASE_CURRENCY: Currency = Currency.USD
+    PORTFOLIO_STARTING_CAPITAL: MoneyAmount = Field(default=Decimal("200"), gt=0)
 
     DATABASE_URL: SecretStr
     DB_POOL_SIZE: int = Field(default=5, ge=1, le=50)

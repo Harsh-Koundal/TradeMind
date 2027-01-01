@@ -2,8 +2,8 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 1 — Market Data Foundation (`PAPER` mode only, read-only broker access)**  
-> Trading strategies, AI research modules, broker order execution, and real-money transactions are **intentionally not implemented** in Phase 1.
+> **Phase 3 — Virtual INR portfolio**
+> All balances and transactions are simulated. Broker access remains read-only.
 
 ---
 
@@ -138,7 +138,7 @@ Vite binds to `http://127.0.0.1:5173` and proxies `/health`, `/ready`, and `/api
 
 ---
 
-## API Endpoints (Phase 0 + Phase 1)
+## System and market data endpoints
 
 | Method | Path | Purpose | Status Codes |
 | --- | --- | --- | --- |
@@ -250,15 +250,60 @@ curl http://127.0.0.1:8000/api/v1/market-data/freshness
 cd backend
 # Apply migrations
 .venv/bin/alembic upgrade head
-# Roll back one migration
+# Only on a disposable database, as this removes the portfolio ledger
 .venv/bin/alembic downgrade -1
 # Check current revision
 .venv/bin/alembic current
 ```
 
-Phase 0 + Phase 1 tables (all monetary columns fixed-precision `Numeric(18, 4)`, quantities `Numeric(18, 6)`):
+Database tables (all monetary columns fixed-precision `Numeric(18, 4)`, quantities `Numeric(18, 6)`):
 - Phase 0: `instruments`, `paper_accounts`, `paper_positions`, `paper_orders`, `paper_fills`
 - Phase 1 (`20270101_0002`): `instrument_provider_mappings`, `ohlcv_candles`, `market_quotes`, `market_data_sync_runs`
+- Phase 2 (`20270101_0003`): `signal_candidates`
+- Phase 3 (`20270101_0004`): `portfolio_ledger`, reservation and accounting columns on paper accounts and positions
+
+## Virtual INR portfolio
+
+Back up the database and run the upgrade above before starting the new backend.
+The migration takes table locks and backfills existing position costs from average cost and quantity.
+Verify the revision with `alembic current` and check the portfolio endpoint.
+After any postings, prefer a forward fix or restore a consistent backup. A downgrade
+drops the ledger and reservations while leaving the cash and share balances in place.
+
+Optional `PORTFOLIO_STARTING_CAPITAL=200` sets the positive INR opening balance
+for the dedicated local PAPER account. The first successful portfolio request
+creates it once with an OPEN entry. Changing the setting later has no effect.
+Keep the single-user API on localhost. There is no brokerage balance sync or order submission.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/api/v1/portfolio` | Cash, open positions, P&L and equity |
+| GET | `/api/v1/portfolio/ledger?after=0&limit=50` | Immutable signed changes in ascending sequence order. Pass the last sequence as the next cursor. Maximum 200 entries. |
+| POST | `/api/v1/portfolio/transactions` | Record one virtual movement and return its ledger entry (201) |
+
+Example request body for a cash reservation
+
+```json
+{"request_id":"70442c12-9754-423a-b5c7-7745af100020","kind":"RESERVE_CASH","amount":"50.00"}
+```
+
+Use a unique UUID per movement. Duplicate IDs and insufficient balances return 409.
+Send positive decimal strings or integers. Money uses four decimals and shares six,
+rounded half-even. Use active INR instrument IDs from `GET /api/v1/market-data/instruments`.
+
+- `RESERVE_CASH` and `RELEASE_CASH` take `amount`.
+- `RESERVE_SHARES` and `RELEASE_SHARES` take `instrument_id` and `quantity`.
+- `BUY` and `SELL` also require a manual virtual unit `price`. They consume available
+  balances by default. Set `from_reserved` to true to use only reserved cash for
+  a purchase or reserved shares for a sale. Reservations are pooled per account
+  for cash and per instrument for shares. No fees or taxes are modeled.
+
+Sales realize proceeds less proportional weighted-average cost, allocating the
+remaining basis on full exit. Equity equals available plus reserved cash plus
+the value of all shares, including reserved shares. Unrealized P&L is that share
+value less remaining cost. Valuation uses the configured provider's latest stored
+quote, which may be stale or synthetic. Check `quote_fetched_at`. A missing quote
+has a null price and timestamp and uses cost basis for valuation.
 
 ---
 
@@ -285,11 +330,11 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 1)
+## Explicit Non-Goals (Through Phase 3)
 
 The following are intentionally **not** implemented yet:
-- Trading strategies or backtesting engines
-- AI/LLM research pipelines or signal generation
+- Backtesting engines
+- AI/LLM research pipelines
 - Broker order execution or real-money transactions (`LIVE` mode)
 - Paper order matching/execution engine
 - Multi-user authentication (single-user localhost-only foundation)

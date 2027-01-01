@@ -106,6 +106,15 @@ class PaperAccountRecord(TimestampMixin, Base):
         nullable=False,
     )
 
+    reserved_cash: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4),
+        CheckConstraint(
+            "reserved_cash >= 0 AND reserved_cash <= cash_balance", name="cash_reserved"
+        ),
+        server_default="0",
+    )
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(18, 4), server_default="0")
+
     positions: Mapped[list["PaperPositionRecord"]] = relationship(
         back_populates="account",
         cascade="all, delete-orphan",
@@ -143,6 +152,16 @@ class PaperPositionRecord(Base):
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(18, 6, asdecimal=True),
         nullable=False,
+    )
+    reserved_shares: Mapped[Decimal] = mapped_column(
+        Numeric(18, 6),
+        CheckConstraint(
+            "reserved_shares >= 0 AND reserved_shares <= quantity", name="shares_reserved"
+        ),
+        server_default="0",
+    )
+    cost_basis: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), CheckConstraint("cost_basis >= 0", name="basis"), server_default="0"
     )
     average_cost: Mapped[Decimal] = mapped_column(
         Numeric(18, 4, asdecimal=True),
@@ -518,3 +537,31 @@ class SignalCandidateRecord(Base):
     )
 
     instrument: Mapped[InstrumentRecord] = relationship()
+
+
+class PortfolioEntry(Base):
+    """Signed changes in virtual balances, sequenced within the account lock."""
+
+    __tablename__ = "portfolio_ledger"
+    __table_args__ = (
+        UniqueConstraint("account_id", "request_id", name="portfolio_request"),
+        CheckConstraint(
+            "kind IN ('OPEN','BUY','SELL','RESERVE_CASH','RELEASE_CASH',"
+            "'RESERVE_SHARES','RELEASE_SHARES')",
+            name="kind",
+        ),
+        Index("ix_ledger_account_sequence", "account_id", "sequence"),
+    )
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("paper_accounts.id"))
+    request_id: Mapped[UUID] = mapped_column(Uuid)
+    kind: Mapped[str] = mapped_column(String(20))
+    instrument_id: Mapped[UUID | None] = mapped_column(ForeignKey("instruments.id"))
+    price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    cash_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    reserved_cash_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    shares_delta: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    reserved_shares_delta: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    basis_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    realized_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
