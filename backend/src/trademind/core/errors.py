@@ -91,6 +91,34 @@ class DatabaseUnavailableError(AppError):
         )
 
 
+class MarketDataProviderError(AppError):
+    """Raised when an upstream market-data provider call fails."""
+
+    def __init__(
+        self,
+        message: str = "Market-data provider request failed.",
+        *,
+        code: str = "MARKET_DATA_PROVIDER_ERROR",
+        status_code: int = status.HTTP_502_BAD_GATEWAY,
+        details: Any = None,
+    ) -> None:
+        super().__init__(code=code, message=message, status_code=status_code, details=details)
+
+
+class ReadOnlyViolationError(AppError):
+    """Raised if any broker adapter attempts a non-read-only or order endpoint."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__(
+            code="READ_ONLY_VIOLATION",
+            message=(
+                f"Blocked disallowed broker endpoint {path!r}. "
+                "The Angel One adapter is strictly read-only."
+            ),
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
 def _error_response(
     *,
     status_code: int,

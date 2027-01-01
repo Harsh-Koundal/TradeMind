@@ -51,3 +51,41 @@ class OrderStatus(StrEnum):
     FILLED = "FILLED"
     CANCELLED = "CANCELLED"
     REJECTED = "REJECTED"
+
+
+class MarketDataProviderName(StrEnum):
+    """Supported market-data providers (all strictly read-only)."""
+
+    FIXTURE = "fixture"
+    ANGEL_ONE = "angel_one"
+
+
+class CandleInterval(StrEnum):
+    """Canonical OHLCV bar intervals aligned with Angel One SmartAPI."""
+
+    ONE_MINUTE = "ONE_MINUTE"
+    THREE_MINUTE = "THREE_MINUTE"
+    FIVE_MINUTE = "FIVE_MINUTE"
+    TEN_MINUTE = "TEN_MINUTE"
+    FIFTEEN_MINUTE = "FIFTEEN_MINUTE"
+    THIRTY_MINUTE = "THIRTY_MINUTE"
+    ONE_HOUR = "ONE_HOUR"
+    ONE_DAY = "ONE_DAY"
+
+
+class SyncStatus(StrEnum):
+    """Market-data ingestion run outcome."""
+
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    PARTIAL = "PARTIAL"
+    FAILED = "FAILED"
+
+
+class SyncType(StrEnum):
+    """Market-data ingestion job category."""
+
+    INSTRUMENTS = "INSTRUMENTS"
+    CANDLES = "CANDLES"
+    QUOTES = "QUOTES"
+

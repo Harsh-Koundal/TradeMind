@@ -15,6 +15,9 @@ from trademind.core.config import Settings, get_settings
 from trademind.core.errors import register_exception_handlers, resolve_request_id
 from trademind.core.logging import configure_logging, request_id_ctx
 from trademind.db.session import build_engine, create_session_factory
+from trademind.market_data.factory import build_market_data_provider, build_nse_calendar
+from trademind.market_data.provider import MarketDataProvider
+from trademind.services.market_data import MarketDataService
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     engine: Engine | None = None,
+    market_data_provider: MarketDataProvider | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -34,6 +38,17 @@ def create_app(
     owns_engine = engine is None
     resolved_engine = engine if engine is not None else build_engine(resolved_settings)
     session_factory = create_session_factory(resolved_engine)
+    calendar = build_nse_calendar(resolved_settings)
+    resolved_provider = (
+        market_data_provider
+        if market_data_provider is not None
+        else build_market_data_provider(resolved_settings, calendar=calendar)
+    )
+    market_data_service = MarketDataService(
+        provider=resolved_provider,
+        calendar=calendar,
+        settings=resolved_settings,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -51,6 +66,9 @@ def create_app(
         try:
             yield
         finally:
+            close_fn = getattr(resolved_provider, "close", None)
+            if callable(close_fn) and market_data_provider is None:
+                close_fn()
             if owns_engine:
                 resolved_engine.dispose()
             logger.info("Stopped TradeMind AI backend")
@@ -60,7 +78,7 @@ def create_app(
         version=resolved_settings.APP_VERSION,
         description=(
             "Locally hosted, single-user algorithmic stock research and paper trading "
-            "platform foundation (Phase 0 — PAPER mode only)."
+            "platform foundation (Phase 1 — read-only market data, PAPER mode only)."
         ),
         lifespan=lifespan,
     )
@@ -68,6 +86,9 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.engine = resolved_engine
     app.state.session_factory = session_factory
+    app.state.nse_calendar = calendar
+    app.state.market_data_provider = resolved_provider
+    app.state.market_data_service = market_data_service
 
     if resolved_settings.CORS_ORIGINS:
         app.add_middleware(

@@ -2,8 +2,8 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 0 — Foundation (`PAPER` mode only)**  
-> Trading strategies, AI research modules, broker order execution, and real-money transactions are **intentionally not implemented** in this phase.
+> **Phase 1 — Market Data Foundation (`PAPER` mode only, read-only broker access)**  
+> Trading strategies, AI research modules, broker order execution, and real-money transactions are **intentionally not implemented** in Phase 1.
 
 ---
 
@@ -25,8 +25,9 @@ TradeMind/
 │   │   ├── main.py            # FastAPI app factory, middleware, security headers
 │   │   ├── core/              # Env validation, structured JSON logging, error handling
 │   │   ├── domain/            # ExecutionMode (PAPER only), Decimal Money/Quantity, models
+│   │   ├── market_data/       # Provider ABC, fixture, Angel One (read-only), NSE calendar, validation, retries
 │   │   ├── db/                # SQLAlchemy Base, ORM models, engine & migration probes
-│   │   ├── services/          # Health, readiness, system info services
+│   │   ├── services/          # Health, readiness, system info, market-data ingestion services
 │   │   └── api/               # Versioned routers & dependencies
 │   └── tests/                 # Automated Pytest suite
 ├── frontend/                  # React 19 + TypeScript + Tailwind CSS v4 + Vite + Vitest
@@ -137,13 +138,24 @@ Vite binds to `http://127.0.0.1:5173` and proxies `/health`, `/ready`, and `/api
 
 ---
 
-## API Endpoints (Phase 0)
+## API Endpoints (Phase 0 + Phase 1)
 
 | Method | Path | Purpose | Status Codes |
 | --- | --- | --- | --- |
 | `GET` | `/health` | Liveness probe (no DB dependency) | `200` |
 | `GET` | `/ready` | Readiness probe (DB `SELECT 1` + Alembic head check) | `200`, `503` |
-| `GET` | `/api/v1/system/info` | Non-sensitive platform metadata & Phase 0 capability flags | `200` |
+| `GET` | `/api/v1/system/info` | Non-sensitive platform metadata & capability flags | `200` |
+| `GET` | `/api/v1/market-data/status` | Active provider metadata, NSE session state & DB row counts | `200` |
+| `GET` | `/api/v1/market-data/calendar` | NSE market session status (`?at=ISO8601`) & upcoming holidays | `200` |
+| `POST` | `/api/v1/market-data/instruments/sync` | Discover instruments & upsert canonical symbol/token mappings | `200` |
+| `GET` | `/api/v1/market-data/instruments` | Search/list paginated instruments with active provider mappings | `200` |
+| `GET` | `/api/v1/market-data/instruments/{symbol}/mapping` | Lookup canonical instrument & all provider token mappings | `200`, `404` |
+| `POST` | `/api/v1/market-data/candles/sync` | Fetch, validate, deduplicate & upsert historical OHLCV candles | `200`, `404`, `422` |
+| `GET` | `/api/v1/market-data/candles` | Query canonical OHLCV candles with freshness evaluation | `200`, `404` |
+| `POST` | `/api/v1/market-data/quotes/refresh` | Fetch quotes, validate, compute freshness & persist snapshots | `200`, `404`, `422` |
+| `GET` | `/api/v1/market-data/quotes` | Latest stored quotes with recomputed market-aware freshness | `200` |
+| `GET` | `/api/v1/market-data/freshness` | Freshness report across tracked instruments | `200` |
+| `GET` | `/api/v1/market-data/sync-runs` | Bounded ingestion audit log | `200` |
 
 All errors return a consistent envelope with `X-Request-ID` and never leak stack traces:
 
@@ -187,6 +199,48 @@ All errors return a consistent envelope with `X-Request-ID` and never leak stack
 | `DB_POOL_TIMEOUT_SECONDS` | No | `10` | Pool checkout timeout |
 | `DB_CONNECT_TIMEOUT_SECONDS` | No | `5` | PostgreSQL connect timeout |
 | `VITE_API_PROXY_TARGET` | No | `http://127.0.0.1:8000` | Vite dev server proxy target |
+| `MARKET_DATA_PROVIDER` | No | `fixture` | `fixture` (offline synthetic test data) or `angel_one` (read-only) |
+| `MARKET_DATA_DEFAULT_EXCHANGE` | No | `NSE` | Default exchange for discovery/queries |
+| `MARKET_DATA_QUOTE_MAX_AGE_SECONDS` | No | `120` | Live-session quote staleness threshold |
+| `MARKET_DATA_DAILY_CANDLE_MAX_AGE_DAYS` | No | `4` | Closed-market daily candle buffer |
+| `MARKET_DATA_INTRADAY_CANDLE_MAX_AGE_SECONDS` | No | `900` | Live-session intraday bar staleness threshold |
+| `MARKET_DATA_REQUEST_TIMEOUT_SECONDS` | No | `10` | HTTP timeout for broker market-data requests |
+| `MARKET_DATA_MAX_RETRIES` | No | `3` | Bounded retry count for transient/rate-limit errors |
+| `NSE_HOLIDAYS_FILE` | No | — | Optional JSON file overriding/extending official NSE holidays |
+| `ANGELONE_API_KEY` | If `angel_one` | — | SmartAPI key (`SecretStr`, never logged) |
+| `ANGELONE_CLIENT_CODE` | If `angel_one` | — | Angel One client ID |
+| `ANGELONE_PIN` | If `angel_one` | — | Angel One 4-digit trading PIN (`SecretStr`, never logged) |
+| `ANGELONE_TOTP_SECRET` | If `angel_one` | — | Base32 TOTP secret for `pyotp` (`SecretStr`, never logged) |
+| `ANGELONE_BASE_URL` | No | `https://apiconnect.angelone.in` | Allowlisted official HTTPS SmartAPI base URL |
+| `ANGELONE_SCRIP_MASTER_URL` | No | `https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json` | Official daily instrument master JSON URL |
+| `ANGELONE_HISTORICAL_RPS` | No | `2.5` | Rate limit for `getCandleData` (capped at `3.0` rps) |
+| `ANGELONE_QUOTE_RPS` | No | `1.0` | Rate limit for `market/v1/quote/` (capped at `1.0` rps) |
+| `ANGELONE_MAX_QUOTE_BATCH_SIZE` | No | `50` | Symbols per bulk quote call (capped at `50`) |
+
+---
+
+## Market-Data Providers & Official References
+
+- **Fixture provider (`fixture`, default)**: Offline, deterministic synthetic series for NSE symbols (`RELIANCE`, `TCS`, `INFY`, `HDFCBANK`, `ICICIBANK`, `SBIN`, `NIFTYBEES`). Marked clearly as synthetic test data — never claims to be live prices.
+- **Angel One SmartAPI (`angel_one`, strictly read-only)**:
+  - Auth: `POST /rest/auth/angelbroking/user/v1/loginByPassword` (TOTP via `pyotp`), `generateTokens`, `logout`
+  - Instruments: `GET https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json` (handles `NSE` / `nse_cm` cash equity `-EQ` records; converts `tick_size` from paise to rupees)
+  - Historical OHLCV: `POST /rest/secure/angelbroking/historical/v1/getCandleData` (auto-chunked per official max-day window: 30d `1m`, 60d `3m`, 100d `5m`/`10m`, 200d `15m`/`30m`, 400d `1h`, 2000d `1d`; max 3 rps)
+  - Quotes: `POST /rest/secure/angelbroking/market/v1/quote/` (`mode: "FULL"`, up to 50 symbols/call, max 1 rps)
+  - **Order endpoints are unconditionally blocked** by an explicit allowlist/blocklist (`ReadOnlyViolationError`), including `/order/v1/getLtpData`.
+  - JSON numeric floats are parsed directly into exact `Decimal` (`parse_float=Decimal`).
+  - Redirects disabled, HTTPS official host allowlists enforced, response sizes bounded (`10 MiB` API / `64 MiB` scrip master).
+- **NSE market calendar**: Official weekday trading holidays loaded from circulars `NSE/CMTR/71775` (2026) and `NSE/CMTR/78111` (2027), continuous session `09:15–15:30 IST` (`Asia/Kolkata`). Extend/override via `NSE_HOLIDAYS_FILE`.
+
+### Quick Market-Data Smoke Flow (Fixture Mode)
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/market-data/instruments/sync -H "Content-Type: application/json" -d '{"exchange":"NSE"}'
+curl -X POST http://127.0.0.1:8000/api/v1/market-data/candles/sync -H "Content-Type: application/json" -d '{"symbol":"RELIANCE","exchange":"NSE","interval":"ONE_DAY","start":"2026-12-01T00:00:00Z","end":"2027-01-01T18:00:00Z"}'
+curl "http://127.0.0.1:8000/api/v1/market-data/candles?symbol=RELIANCE&interval=ONE_DAY"
+curl -X POST http://127.0.0.1:8000/api/v1/market-data/quotes/refresh -H "Content-Type: application/json" -d '{"symbols":["RELIANCE","TCS"],"exchange":"NSE"}'
+curl http://127.0.0.1:8000/api/v1/market-data/freshness
+```
 
 ---
 
@@ -202,8 +256,9 @@ cd backend
 .venv/bin/alembic current
 ```
 
-Phase 0 creates foundational tables with fixed-precision `Numeric` columns and `CHECK` constraints:
-`instruments`, `paper_accounts`, `paper_positions`, `paper_orders`, `paper_fills`.
+Phase 0 + Phase 1 tables (all monetary columns fixed-precision `Numeric(18, 4)`, quantities `Numeric(18, 6)`):
+- Phase 0: `instruments`, `paper_accounts`, `paper_positions`, `paper_orders`, `paper_fills`
+- Phase 1 (`20270101_0002`): `instrument_provider_mappings`, `ohlcv_candles`, `market_quotes`, `market_data_sync_runs`
 
 ---
 
@@ -230,12 +285,11 @@ npm run build
 
 ---
 
-## Explicit Phase 0 Non-Goals
+## Explicit Non-Goals (Through Phase 1)
 
-The following are intentionally **not** implemented in Phase 0:
+The following are intentionally **not** implemented yet:
 - Trading strategies or backtesting engines
 - AI/LLM research pipelines or signal generation
-- Market data ingestion connectors
-- Broker integrations or order execution
-- Real-money transactions or `LIVE` mode
+- Broker order execution or real-money transactions (`LIVE` mode)
+- Paper order matching/execution engine
 - Multi-user authentication (single-user localhost-only foundation)

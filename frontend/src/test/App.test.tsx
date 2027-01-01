@@ -26,7 +26,7 @@ const mockInfo: SystemInfoResponse = {
   app_name: 'TradeMind AI',
   version: '0.1.0',
   environment: 'development',
-  phase: 'Phase 0 — Foundation',
+  phase: 'Phase 1 — Market Data Foundation',
   execution_mode: 'PAPER',
   supported_execution_modes: ['PAPER'],
   default_base_currency: 'USD',
@@ -34,6 +34,7 @@ const mockInfo: SystemInfoResponse = {
   capabilities: {
     paper_mode_only: true,
     localhost_only_default: true,
+    market_data: true,
     strategies: false,
     ai_research: false,
     broker_execution: false,
@@ -54,7 +55,7 @@ describe('App', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders healthy PAPER mode dashboard and disabled Phase 0 capabilities', async () => {
+  it('renders healthy PAPER mode dashboard and disabled future capabilities', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url === '/health') return jsonResponse(mockHealth)

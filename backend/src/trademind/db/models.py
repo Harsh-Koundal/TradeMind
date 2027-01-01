@@ -12,11 +12,13 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     UniqueConstraint,
@@ -265,3 +267,180 @@ class PaperFillRecord(Base):
     )
 
     order: Mapped[PaperOrderRecord] = relationship(back_populates="fills")
+
+
+class InstrumentProviderMappingRecord(Base):
+    """Maps a canonical instrument to a market-data provider's token & trading symbol."""
+
+    __tablename__ = "instrument_provider_mappings"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "exchange_segment",
+            "provider_token",
+            name="provider_segment_token",
+        ),
+        UniqueConstraint("provider", "instrument_id", name="provider_instrument"),
+        CheckConstraint("lot_size >= 1", name="lot_size_positive"),
+        CheckConstraint("tick_size > 0", name="tick_size_positive"),
+        CheckConstraint(
+            "provider IN ('fixture', 'angel_one')",
+            name="valid_provider",
+        ),
+        Index("ix_ipm_provider_trading_symbol", "provider", "trading_symbol"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    instrument_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("instruments.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    exchange_segment: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider_token: Mapped[str] = mapped_column(String(64), nullable=False)
+    trading_symbol: Mapped[str] = mapped_column(String(64), nullable=False)
+    lot_size: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    tick_size: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4, asdecimal=True),
+        nullable=False,
+        default=Decimal("0.0500"),
+    )
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
+    instrument: Mapped[InstrumentRecord] = relationship()
+
+
+class OHLCVCandleRecord(Base):
+    """Canonical historical OHLCV bar deduplicated on (instrument_id, interval, open_time)."""
+
+    __tablename__ = "ohlcv_candles"
+    __table_args__ = (
+        UniqueConstraint(
+            "instrument_id",
+            "interval",
+            "open_time",
+            name="instrument_interval_open_time",
+        ),
+        CheckConstraint(
+            "interval IN ('ONE_MINUTE', 'THREE_MINUTE', 'FIVE_MINUTE', 'TEN_MINUTE', "
+            "'FIFTEEN_MINUTE', 'THIRTY_MINUTE', 'ONE_HOUR', 'ONE_DAY')",
+            name="valid_interval",
+        ),
+        CheckConstraint("open > 0", name="open_positive"),
+        CheckConstraint("high > 0", name="high_positive"),
+        CheckConstraint("low > 0", name="low_positive"),
+        CheckConstraint("close > 0", name="close_positive"),
+        CheckConstraint("high >= low", name="high_gte_low"),
+        CheckConstraint("volume >= 0", name="volume_non_negative"),
+        CheckConstraint("provider IN ('fixture', 'angel_one')", name="valid_provider"),
+        Index("ix_ohlcv_candles_lookup", "instrument_id", "interval", "open_time"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    instrument_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("instruments.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    interval: Mapped[str] = mapped_column(String(24), nullable=False)
+    open_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    close_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    open: Mapped[Decimal] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=False)
+    high: Mapped[Decimal] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=False)
+    low: Mapped[Decimal] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=False)
+    close: Mapped[Decimal] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=False)
+    volume: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    ingested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+
+    instrument: Mapped[InstrumentRecord] = relationship()
+
+
+class MarketQuoteRecord(Base):
+    """Canonical stored market quote snapshot with freshness evaluation."""
+
+    __tablename__ = "market_quotes"
+    __table_args__ = (
+        CheckConstraint("ltp > 0", name="ltp_positive"),
+        CheckConstraint("volume IS NULL OR volume >= 0", name="volume_non_negative"),
+        CheckConstraint("provider IN ('fixture', 'angel_one')", name="valid_provider"),
+        Index("ix_market_quotes_instrument_fetched", "instrument_id", "fetched_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    instrument_id: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("instruments.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    ltp: Mapped[Decimal] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=False)
+    open: Mapped[Decimal | None] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=True)
+    high: Mapped[Decimal | None] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=True)
+    low: Mapped[Decimal | None] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=True)
+    close: Mapped[Decimal | None] = mapped_column(Numeric(18, 4, asdecimal=True), nullable=True)
+    volume: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    net_change: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4, asdecimal=True),
+        nullable=True,
+    )
+    percent_change: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4, asdecimal=True),
+        nullable=True,
+    )
+    source_timestamp: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    is_stale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    freshness_reason: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    instrument: Mapped[InstrumentRecord] = relationship()
+
+
+class MarketDataSyncRunRecord(Base):
+    """Audit record for each market-data ingestion job execution."""
+
+    __tablename__ = "market_data_sync_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "sync_type IN ('INSTRUMENTS', 'CANDLES', 'QUOTES')",
+            name="valid_sync_type",
+        ),
+        CheckConstraint(
+            "status IN ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED')",
+            name="valid_status",
+        ),
+        CheckConstraint("provider IN ('fixture', 'angel_one')", name="valid_provider"),
+        Index("ix_market_data_sync_runs_started", "started_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    sync_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    symbol: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    interval: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    fetched_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    inserted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duplicate_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rejected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

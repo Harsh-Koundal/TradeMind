@@ -64,6 +64,7 @@ export function App() {
     ? [
         { label: 'Paper mode only', enabled: snapshot.systemInfo.capabilities.paper_mode_only },
         { label: 'Localhost-only default', enabled: snapshot.systemInfo.capabilities.localhost_only_default },
+        { label: 'Read-only market data', enabled: snapshot.systemInfo.capabilities.market_data },
         { label: 'Trading strategies', enabled: snapshot.systemInfo.capabilities.strategies },
         { label: 'AI research engine', enabled: snapshot.systemInfo.capabilities.ai_research },
         { label: 'Broker order execution', enabled: snapshot.systemInfo.capabilities.broker_execution },
@@ -79,7 +80,7 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-white">TradeMind AI</h1>
               <StatusBadge label="Paper Mode Only" tone="paper" />
-              <StatusBadge label="Phase 0" tone="neutral" />
+              <StatusBadge label="Phase 1" tone="neutral" />
             </div>
             <p className="mt-2 text-sm text-slate-400">
               Locally hosted, single-user algorithmic stock research and paper trading platform
@@ -170,7 +171,7 @@ export function App() {
                   className="rounded-xl border border-slate-800 bg-slate-900/70 p-6"
                 >
                   <h2 id="capabilities-heading" className="text-base font-semibold text-white">
-                    Phase 0 Capabilities
+                    Platform Capabilities
                   </h2>
                   <p className="mt-1 text-sm text-slate-400">
                     {snapshot.systemInfo.phase}

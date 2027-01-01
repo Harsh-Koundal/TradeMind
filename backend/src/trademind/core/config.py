@@ -17,11 +17,19 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from trademind.domain.enums import Currency, ExecutionMode
+from trademind.domain.enums import Currency, ExecutionMode, MarketDataProviderName
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 POSTGRES_SCHEMES = frozenset({"postgresql", "postgresql+psycopg", "postgresql+psycopg2"})
 TEST_SQLITE_SCHEMES = frozenset({"sqlite", "sqlite+pysqlite"})
+ALLOWED_ANGEL_ONE_API_HOSTS = frozenset(
+    {
+        "apiconnect.angelone.in",
+        "apiconnect-v2.angelone.in",
+        "apiconnect.angelbroking.com",
+    }
+)
+ALLOWED_ANGEL_ONE_MASTER_HOSTS = frozenset({"margincalculator.angelbroking.com"})
 
 
 class Settings(BaseSettings):
@@ -58,6 +66,34 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0, le=50)
     DB_POOL_TIMEOUT_SECONDS: int = Field(default=10, ge=1, le=60)
     DB_CONNECT_TIMEOUT_SECONDS: int = Field(default=5, ge=1, le=30)
+
+    # Market Data (Phase 1 — strictly read-only)
+    MARKET_DATA_PROVIDER: MarketDataProviderName = MarketDataProviderName.FIXTURE
+    MARKET_DATA_DEFAULT_EXCHANGE: str = Field(default="NSE", min_length=2, max_length=16)
+    MARKET_DATA_QUOTE_MAX_AGE_SECONDS: int = Field(default=120, ge=5, le=86400)
+    MARKET_DATA_DAILY_CANDLE_MAX_AGE_DAYS: int = Field(default=4, ge=1, le=30)
+    MARKET_DATA_INTRADAY_CANDLE_MAX_AGE_SECONDS: int = Field(default=900, ge=60, le=86400)
+    MARKET_DATA_REQUEST_TIMEOUT_SECONDS: float = Field(default=10.0, ge=1.0, le=60.0)
+    MARKET_DATA_MAX_RETRIES: int = Field(default=3, ge=0, le=6)
+    MARKET_DATA_RETRY_BASE_SECONDS: float = Field(default=0.5, ge=0.0, le=10.0)
+    MARKET_DATA_RETRY_MAX_SECONDS: float = Field(default=8.0, ge=0.1, le=60.0)
+    NSE_HOLIDAYS_FILE: str | None = None
+
+    # Angel One SmartAPI (read-only market data only; never used for orders)
+    ANGELONE_API_KEY: SecretStr | None = None
+    ANGELONE_CLIENT_CODE: str | None = None
+    ANGELONE_PIN: SecretStr | None = None
+    ANGELONE_TOTP_SECRET: SecretStr | None = None
+    ANGELONE_BASE_URL: str = "https://apiconnect.angelone.in"
+    ANGELONE_SCRIP_MASTER_URL: str = (
+        "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+    )
+    ANGELONE_CLIENT_LOCAL_IP: str = "127.0.0.1"
+    ANGELONE_CLIENT_PUBLIC_IP: str = "127.0.0.1"
+    ANGELONE_MAC_ADDRESS: str = "00:00:00:00:00:00"
+    ANGELONE_HISTORICAL_RPS: float = Field(default=2.5, ge=0.1, le=3.0)
+    ANGELONE_QUOTE_RPS: float = Field(default=1.0, ge=0.1, le=1.0)
+    ANGELONE_MAX_QUOTE_BATCH_SIZE: int = Field(default=50, ge=1, le=50)
 
     @field_validator("EXECUTION_MODE", mode="before")
     @classmethod
@@ -135,6 +171,54 @@ class Settings(BaseSettings):
 
         if scheme in POSTGRES_SCHEMES and not parsed_dsn.hostname:
             raise ValueError("PostgreSQL DATABASE_URL must include a hostname.")
+
+        # Validate Angel One HTTPS host allowlists (SSRF prevention).
+        parsed_api_url = urlparse(self.ANGELONE_BASE_URL)
+        if (
+            parsed_api_url.scheme != "https"
+            or parsed_api_url.hostname not in ALLOWED_ANGEL_ONE_API_HOSTS
+        ):
+            allowed_api = ", ".join(sorted(ALLOWED_ANGEL_ONE_API_HOSTS))
+            raise ValueError(
+                f"ANGELONE_BASE_URL must use HTTPS and an official host ({allowed_api})."
+            )
+
+        parsed_master_url = urlparse(self.ANGELONE_SCRIP_MASTER_URL)
+        if (
+            parsed_master_url.scheme != "https"
+            or parsed_master_url.hostname not in ALLOWED_ANGEL_ONE_MASTER_HOSTS
+        ):
+            allowed_master = ", ".join(sorted(ALLOWED_ANGEL_ONE_MASTER_HOSTS))
+            raise ValueError(
+                f"ANGELONE_SCRIP_MASTER_URL must use HTTPS and an official host ({allowed_master})."
+            )
+
+        if self.MARKET_DATA_PROVIDER == MarketDataProviderName.ANGEL_ONE:
+            missing = [
+                name
+                for name, val in (
+                    ("ANGELONE_API_KEY", self.ANGELONE_API_KEY),
+                    ("ANGELONE_CLIENT_CODE", self.ANGELONE_CLIENT_CODE),
+                    ("ANGELONE_PIN", self.ANGELONE_PIN),
+                    ("ANGELONE_TOTP_SECRET", self.ANGELONE_TOTP_SECRET),
+                )
+                if val is None
+                or (
+                    not val.get_secret_value().strip()
+                    if isinstance(val, SecretStr)
+                    else not val.strip()
+                )
+            ]
+            if missing:
+                joined = ", ".join(missing)
+                raise ValueError(
+                    f"MARKET_DATA_PROVIDER='angel_one' requires: {joined}."
+                )
+
+        if self.MARKET_DATA_RETRY_MAX_SECONDS < self.MARKET_DATA_RETRY_BASE_SECONDS:
+            raise ValueError(
+                "MARKET_DATA_RETRY_MAX_SECONDS must be >= MARKET_DATA_RETRY_BASE_SECONDS."
+            )
 
         return self
 
