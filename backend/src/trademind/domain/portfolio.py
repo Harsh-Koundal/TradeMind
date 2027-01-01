@@ -40,6 +40,8 @@ Transaction = Annotated[CashPosting | SharePosting | TradePosting, Field(discrim
 class Entry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     sequence: int
+    order_id: UUID | None
+    fee: Decimal
     request_id: UUID
     kind: str
     instrument_id: UUID | None

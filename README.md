@@ -2,7 +2,7 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 3 — Virtual INR portfolio**
+> **Phase 4 — Risk controls and simulated order execution**
 > All balances and transactions are simulated. Broker access remains read-only.
 
 ---
@@ -250,7 +250,7 @@ curl http://127.0.0.1:8000/api/v1/market-data/freshness
 cd backend
 # Apply migrations
 .venv/bin/alembic upgrade head
-# Only on a disposable database, as this removes the portfolio ledger
+# Only on a disposable database, as this loses order state
 .venv/bin/alembic downgrade -1
 # Check current revision
 .venv/bin/alembic current
@@ -261,19 +261,20 @@ Database tables (all monetary columns fixed-precision `Numeric(18, 4)`, quantiti
 - Phase 1 (`20270101_0002`): `instrument_provider_mappings`, `ohlcv_candles`, `market_quotes`, `market_data_sync_runs`
 - Phase 2 (`20270101_0003`): `signal_candidates`
 - Phase 3 (`20270101_0004`): `portfolio_ledger`, reservation and accounting columns on paper accounts and positions
+- Phase 4 (`20270101_0005`): order tracking, fill references, fees and kill switch
 
 ## Virtual INR portfolio
 
 Back up the database and run the upgrade above before starting the new backend.
 The migration takes table locks and backfills existing position costs from average cost and quantity.
 Verify the revision with `alembic current` and check the portfolio endpoint.
-After any postings, prefer a forward fix or restore a consistent backup. A downgrade
+After any postings, prefer a forward fix or restore a consistent backup. Downgrading below Phase 3
 drops the ledger and reservations while leaving the cash and share balances in place.
 
 Optional `PORTFOLIO_STARTING_CAPITAL=200` sets the positive INR opening balance
-for the dedicated local PAPER account. The first successful portfolio request
+for the dedicated local PAPER account. The first successful portfolio or order request
 creates it once with an OPEN entry. Changing the setting later has no effect.
-Keep the single-user API on localhost. There is no brokerage balance sync or order submission.
+Keep the single-user API on localhost. Broker balances and broker order submission are excluded.
 
 | Method | Path | Result |
 |---|---|---|
@@ -296,7 +297,7 @@ rounded half-even. Use active INR instrument IDs from `GET /api/v1/market-data/i
 - `BUY` and `SELL` also require a manual virtual unit `price`. They consume available
   balances by default. Set `from_reserved` to true to use only reserved cash for
   a purchase or reserved shares for a sale. Reservations are pooled per account
-  for cash and per instrument for shares. No fees or taxes are modeled.
+  for cash and per instrument for shares. Manual entries have no fees or taxes.
 
 Sales realize proceeds less proportional weighted-average cost, allocating the
 remaining basis on full exit. Equity equals available plus reserved cash plus
@@ -306,6 +307,89 @@ quote, which may be stale or synthetic. Check `quote_fetched_at`. A missing quot
 has a null price and timestamp and uses cost basis for valuation.
 
 ---
+
+## Phase 4 paper orders
+
+Upgrade to `20270101_0005` before starting the backend. The migration takes table locks
+and adds indexes on orders and fills. Existing orders without an expiry remain outside
+the OMS. Verify `GET /api/v1/orders` and `GET /api/v1/orders/kill-switch` after upgrade.
+Before rolling back, stop submissions, cancel all active orders and back up the database.
+Downgrading discards event cursors, fee attribution, the emergency stop and reservation
+ownership. Prefer a forward fix after trading.
+
+Keep the API on localhost. The OMS only reads stored quotes and instrument mappings.
+Sync instruments and refresh quotes through the existing market data API. Submit a
+paper order with a fresh quote, refresh quotes again, then call `POST /api/v1/orders/process`.
+There is no background worker. No provider credentials are needed for fixture data.
+Closed-session fixture quotes can be too old to trade.
+
+| Method | Route under `/api/v1/orders` | Behavior |
+|---|---|---|
+| POST | root | Validate and reserve funds or shares. Returns 201. |
+| GET | root or `/{id}` | List orders or inspect one order. |
+| GET | `/{id}/fills` | List simulated fills, quote IDs, prices and commissions. |
+| POST | `/process` | Advance each active order by at most one fresh event. |
+| POST | `/{id}/cancel` | Release only the outstanding reservation. |
+| GET, PUT | `/kill-switch` | Read or set persistent state with `{"enabled":true}` or `{"enabled":false}`. |
+
+Example limit order body, replacing the instrument UUID with one from the local catalog
+
+```json
+{
+  "client_order_id": "demo-001",
+  "instrument_id": "58736973-483e-48c8-a66a-cdf249d5a3f3",
+  "side": "BUY",
+  "order_type": "LIMIT",
+  "quantity": "2",
+  "limit_price": "25.00"
+}
+```
+
+Use BUY or SELL, whole lots and exact price ticks. Omit `limit_price` for MARKET.
+Optional `expires_at` takes a timezone-aware timestamp and defaults to 24 hours
+after acceptance. Each successful OMS request expires overdue orders before other
+work. Expiry takes priority over queued quotes. The API reports EXPIRED for a
+cancellation with reason EXPIRED. Lists accept `limit` (1–200, default 50) and
+`offset` (default 0). At most 200 orders can be active. Duplicate client IDs
+and risk violations return 409 without creating a new order.
+
+The switch cancels all outstanding orders atomically, releases their reservations
+and blocks new orders, fills and manual trades. Resetting it leaves cancellations
+in place. Phase 3 manual entries are accounting adjustments outside order risk
+and pricing rules. They cannot consume or release an order's reservations.
+
+### Simulation settings
+
+These optional backend settings are passed through Compose. Restart the backend
+for changes to apply. Active orders are checked against current settings at fill time.
+
+| Variable | Default | Use |
+|---|---:|---|
+| `PAPER_MAX_EXPOSURE_INR` | 100000 | Gross marked holdings plus outstanding buy commitments |
+| `PAPER_MAX_SYMBOL_INR` | 25000 | Same limit per instrument |
+| `PAPER_MAX_LOSS_INR` | 1000 | Block buys when cumulative realized plus unrealized P&L reaches this loss |
+| `PAPER_MAX_POSITIONS` | 10 | Distinct holdings and pending buy instruments |
+| `PAPER_FEE_BPS` | 0 | Commission per lot, rounded half-even to four INR decimals |
+| `PAPER_SPREAD_BPS` | 0 | Full synthetic bid/ask spread |
+| `PAPER_SLIPPAGE_BPS` | 0 | Additional adverse price movement per side |
+| `PAPER_LOTS_PER_EVENT` | 1 | Maximum simulated lots per order per distinct event |
+| `MARKET_DATA_QUOTE_MAX_AGE_SECONDS` | 120 | Strict age ceiling for both source and fetch timestamps |
+
+The INR limits are absolute. Set them below the starting capital to make them
+binding on a small portfolio. Sales that reduce exposure remain possible at the
+loss limit. The simulator adds half the spread plus slippage for buys and subtracts
+it for sells, rounding to the next adverse tick. A basis point is 0.01%.
+Buy reservations use the limit or current simulated market price plus fees.
+Price gaps can use additional free cash. Failed fill-time checks cancel the
+remainder. Buy fees increase basis and sell fees reduce proceeds.
+
+The cursor starts at acceptance. Each step considers the earliest subsequent
+fresh source timestamp, falling back to fetch time when absent. The quote must
+also have been fetched after acceptance. Flagged stale and future quotes are
+ineligible. Repeated timestamps cannot fill an order twice. An unmarketable limit
+advances the cursor without filling. Call process again to advance queued events.
+The lot cap models liquidity independently per order. Quote volume is not used.
+Order, fill, reservations, positions and ledger changes commit together.
 
 ## Running Tests & Checks
 
@@ -330,11 +414,10 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 3)
+## Explicit Non-Goals (Through Phase 4)
 
 The following are intentionally **not** implemented yet:
 - Backtesting engines
 - AI/LLM research pipelines
 - Broker order execution or real-money transactions (`LIVE` mode)
-- Paper order matching/execution engine
 - Multi-user authentication (single-user localhost-only foundation)

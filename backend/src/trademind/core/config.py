@@ -50,6 +50,15 @@ class Settings(BaseSettings):
 
     EXECUTION_MODE: ExecutionMode = ExecutionMode.PAPER
 
+    PAPER_MAX_EXPOSURE_INR: MoneyAmount = Field(default=Decimal("100000"), gt=0)
+    PAPER_MAX_SYMBOL_INR: MoneyAmount = Field(default=Decimal("25000"), gt=0)
+    PAPER_MAX_LOSS_INR: MoneyAmount = Field(default=Decimal("1000"), gt=0)
+    PAPER_MAX_POSITIONS: int = Field(default=10, ge=1, le=10000)
+    PAPER_FEE_BPS: int = Field(default=0, ge=0, le=1000)
+    PAPER_SPREAD_BPS: int = Field(default=0, ge=0, le=1000)
+    PAPER_SLIPPAGE_BPS: int = Field(default=0, ge=0, le=1000)
+    PAPER_LOTS_PER_EVENT: int = Field(default=1, ge=1, le=1000000)
+
     HOST: str = "127.0.0.1"
     PORT: int = Field(default=8000, ge=1, le=65535)
     ALLOW_NON_LOCALHOST_BIND: bool = False

@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -85,6 +86,7 @@ class PaperAccountRecord(TimestampMixin, Base):
         ),
     )
 
+    kill_switch: Mapped[bool] = mapped_column(Boolean, server_default=false())
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
     execution_mode: Mapped[str] = mapped_column(
@@ -198,9 +200,38 @@ class PaperOrderRecord(TimestampMixin, Base):
             name="limit_price_matches_order_type",
         ),
         CheckConstraint("currency IN ('USD', 'INR', 'EUR', 'GBP')", name="valid_currency"),
+        Index("ix_paper_orders_active", "account_id", "status", "expires_at"),
         Index("ix_paper_orders_account_created", "account_id", "created_at"),
     )
 
+    provider: Mapped[str | None] = mapped_column(String(32))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    event_cursor: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_reason: Mapped[str | None] = mapped_column(String(64))
+    filled_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 6),
+        CheckConstraint(
+            "filled_quantity >= 0 AND filled_quantity <= quantity", name="filled_quantity_bounds"
+        ),
+        server_default="0",
+    )
+    reserved_cash: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4),
+        CheckConstraint(
+            "reserved_cash >= 0 AND (side = 'BUY' OR reserved_cash = 0)",
+            name="reserved_cash_bounds",
+        ),
+        server_default="0",
+    )
+    reserved_shares: Mapped[Decimal] = mapped_column(
+        Numeric(18, 6),
+        CheckConstraint(
+            "reserved_shares >= 0 AND reserved_shares <= quantity - filled_quantity "
+            "AND (side = 'SELL' OR reserved_shares = 0)",
+            name="reserved_shares_bounds",
+        ),
+        server_default="0",
+    )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     account_id: Mapped[UUID] = mapped_column(
         Uuid,
@@ -255,10 +286,12 @@ class PaperFillRecord(Base):
     __table_args__ = (
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint("price > 0", name="price_positive"),
+        Index("uq_paper_fill_quote", "order_id", "quote_id", unique=True),
         CheckConstraint("commission >= 0", name="commission_non_negative"),
         CheckConstraint("currency IN ('USD', 'INR', 'EUR', 'GBP')", name="valid_currency"),
     )
 
+    quote_id: Mapped[UUID | None] = mapped_column(Uuid)
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     order_id: Mapped[UUID] = mapped_column(
         Uuid,
@@ -551,6 +584,10 @@ class PortfolioEntry(Base):
             name="kind",
         ),
         Index("ix_ledger_account_sequence", "account_id", "sequence"),
+    )
+    order_id: Mapped[UUID | None] = mapped_column(Uuid)
+    fee: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), CheckConstraint("fee >= 0", name="fee_bounds"), server_default="0"
     )
     sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
     account_id: Mapped[UUID] = mapped_column(ForeignKey("paper_accounts.id"))

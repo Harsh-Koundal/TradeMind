@@ -3,7 +3,7 @@
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from trademind.core.errors import ConflictError, NotFoundError
 from trademind.db.models import InstrumentRecord as Instrument
 from trademind.db.models import MarketQuoteRecord as Quote
 from trademind.db.models import PaperAccountRecord as Account
+from trademind.db.models import PaperOrderRecord as Order
 from trademind.db.models import PaperPositionRecord as Position
 from trademind.db.models import PortfolioEntry
 from trademind.domain.money import MAX_ABS_MONEY, MAX_ABS_QUANTITY, MONEY_SCALE
@@ -48,7 +49,7 @@ def _entry(kind: str, request_id: UUID) -> PortfolioEntry:
     )
 
 
-def _account(db: Session, settings: Settings) -> Account:
+def lock_account(db: Session, settings: Settings) -> Account:
     # The insert also acquires SQLite's writer lock before any balance reads.
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
     capital = settings.PORTFOLIO_STARTING_CAPITAL
@@ -82,9 +83,11 @@ def _account(db: Session, settings: Settings) -> Account:
     return account
 
 
-def _position(db: Session, instrument_id: UUID) -> Position:
+def _position(db: Session, instrument_id: UUID, *, releasing: bool) -> Position:
     instrument = db.get(Instrument, instrument_id)
-    if not instrument or instrument.currency != "INR" or not instrument.is_active:
+    if not instrument or (
+        not releasing and (instrument.currency != "INR" or not instrument.is_active)
+    ):
         raise NotFoundError("Active INR instrument required.")
     position = db.scalar(
         select(Position)
@@ -106,7 +109,7 @@ def _position(db: Session, instrument_id: UUID) -> Position:
 
 
 def _trade(account: Account, position: Position, tx: TradePosting, entry: PortfolioEntry) -> None:
-    amount = rounded(tx.quantity * tx.price)
+    amount = rounded(tx.quantity * tx.price) + (entry.fee if tx.kind == "BUY" else -entry.fee)
     if not ZERO < amount <= MAX_ABS_MONEY:
         raise ConflictError("Trade value outside supported precision.")
     entry.price = tx.price
@@ -138,44 +141,84 @@ def _trade(account: Account, position: Position, tx: TradePosting, entry: Portfo
 def post(db: Session, settings: Settings, tx: Transaction) -> Entry:
     with db.begin(), localcontext() as ctx:
         ctx.prec = 48
-        account = _account(db, settings)
-        if db.scalar(
-            select(PortfolioEntry.sequence).where(
-                PortfolioEntry.account_id == ACCOUNT_ID, PortfolioEntry.request_id == tx.request_id
+        account = lock_account(db, settings)
+        return apply_posting(db, account, tx)
+
+
+def apply_posting(
+    db: Session,
+    account: Account,
+    tx: Transaction,
+    *,
+    order_id: UUID | None = None,
+    fee: Decimal = ZERO,
+) -> Entry:
+    """Caller holds the account lock until both journal and order changes commit."""
+    if db.scalar(
+        select(PortfolioEntry.sequence).where(
+            PortfolioEntry.account_id == ACCOUNT_ID, PortfolioEntry.request_id == tx.request_id
+        )
+    ):
+        raise ConflictError("Request already recorded.")
+    entry = _entry(tx.kind, tx.request_id)
+    entry.order_id = order_id
+    entry.fee = fee
+    if account.kill_switch and not tx.kind.startswith("RELEASE"):
+        raise ConflictError("Emergency stop enabled.")
+    if isinstance(tx, CashPosting):
+        entry.reserved_cash_delta = tx.amount if tx.kind == "RESERVE_CASH" else -tx.amount
+    else:
+        position = _position(db, tx.instrument_id, releasing=tx.kind == "RELEASE_SHARES")
+        entry.instrument_id = tx.instrument_id
+        if isinstance(tx, SharePosting):
+            entry.reserved_shares_delta = (
+                tx.quantity if tx.kind == "RESERVE_SHARES" else -tx.quantity
             )
-        ):
-            raise ConflictError("Request already recorded.")
-        entry = _entry(tx.kind, tx.request_id)
-        if isinstance(tx, CashPosting):
-            entry.reserved_cash_delta = tx.amount if tx.kind == "RESERVE_CASH" else -tx.amount
         else:
-            position = _position(db, tx.instrument_id)
-            entry.instrument_id = tx.instrument_id
-            if isinstance(tx, SharePosting):
-                entry.reserved_shares_delta = (
-                    tx.quantity if tx.kind == "RESERVE_SHARES" else -tx.quantity
+            _trade(account, position, tx, entry)
+        position.reserved_shares += entry.reserved_shares_delta
+        if order_id is None and entry.reserved_shares_delta < 0:
+            held = (
+                db.scalar(
+                    select(func.sum(Order.reserved_shares)).where(
+                        Order.account_id == ACCOUNT_ID,
+                        Order.instrument_id == tx.instrument_id,
+                        Order.reserved_shares > 0,
+                    )
                 )
-            else:
-                _trade(account, position, tx, entry)
-            position.reserved_shares += entry.reserved_shares_delta
-            if not ZERO <= position.reserved_shares <= position.quantity <= MAX_ABS_QUANTITY:
-                raise ConflictError("Insufficient available or reserved shares, or quantity limit.")
-            if max(position.cost_basis, position.average_cost) > MAX_ABS_MONEY:
-                raise ConflictError("Cost exceeds supported precision.")
-        account.reserved_cash += entry.reserved_cash_delta
-        if not ZERO <= account.reserved_cash <= account.cash_balance <= MAX_ABS_MONEY:
-            raise ConflictError("Insufficient available or reserved cash, or balance limit.")
-        if abs(account.realized_pnl) > MAX_ABS_MONEY:
-            raise ConflictError("Realized profit exceeds supported precision.")
-        db.add(entry)
-        db.flush()
-        db.refresh(entry)
-        return Entry.model_validate(entry)
+                or ZERO
+            )
+            if position.reserved_shares < held:
+                raise ConflictError("Shares reserved by an order.")
+        if not ZERO <= position.reserved_shares <= position.quantity <= MAX_ABS_QUANTITY:
+            raise ConflictError("Insufficient available or reserved shares, or quantity limit.")
+        if max(position.cost_basis, position.average_cost) > MAX_ABS_MONEY:
+            raise ConflictError("Cost exceeds supported precision.")
+    account.reserved_cash += entry.reserved_cash_delta
+    if order_id is None and entry.reserved_cash_delta < 0:
+        held_cash = (
+            db.scalar(
+                select(func.sum(Order.reserved_cash)).where(
+                    Order.account_id == ACCOUNT_ID, Order.reserved_cash > 0
+                )
+            )
+            or ZERO
+        )
+        if account.reserved_cash < held_cash:
+            raise ConflictError("Cash reserved by an order.")
+    if not ZERO <= account.reserved_cash <= account.cash_balance <= MAX_ABS_MONEY:
+        raise ConflictError("Insufficient available or reserved cash, or balance limit.")
+    if abs(account.realized_pnl) > MAX_ABS_MONEY:
+        raise ConflictError("Realized profit exceeds supported precision.")
+    db.add(entry)
+    db.flush()
+    db.refresh(entry)
+    return Entry.model_validate(entry)
 
 
 def ledger(db: Session, settings: Settings, after: int, limit: int) -> list[Entry]:
     with db.begin():
-        _account(db, settings)
+        lock_account(db, settings)
         rows = db.scalars(
             select(PortfolioEntry)
             .where(PortfolioEntry.account_id == ACCOUNT_ID, PortfolioEntry.sequence > after)
@@ -188,7 +231,7 @@ def ledger(db: Session, settings: Settings, after: int, limit: int) -> list[Entr
 def snapshot(db: Session, settings: Settings) -> Portfolio:
     with db.begin(), localcontext() as ctx:
         ctx.prec = 48
-        account = _account(db, settings)
+        account = lock_account(db, settings)
         latest = (
             select(Quote.id)
             .where(
