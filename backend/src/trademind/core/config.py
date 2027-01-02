@@ -18,12 +18,18 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from trademind.domain.enums import Currency, ExecutionMode, MarketDataProviderName
-from trademind.domain.money import MoneyAmount
+from trademind.domain.enums import (
+    CandleInterval,
+    Currency,
+    ExecutionMode,
+    MarketDataProviderName,
+)
+from trademind.domain.money import MoneyAmount, Quantity
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 POSTGRES_SCHEMES = frozenset({"postgresql", "postgresql+psycopg", "postgresql+psycopg2"})
 TEST_SQLITE_SCHEMES = frozenset({"sqlite", "sqlite+pysqlite"})
+REDIS_SCHEMES = frozenset({"redis", "rediss"})
 ALLOWED_ANGEL_ONE_API_HOSTS = frozenset(
     {
         "apiconnect.angelone.in",
@@ -118,6 +124,48 @@ class Settings(BaseSettings):
     ANGELONE_QUOTE_RPS: float = Field(default=1.0, ge=0.1, le=1.0)
     ANGELONE_MAX_QUOTE_BATCH_SIZE: int = Field(default=50, ge=1, le=50)
 
+    # Phase 8 — Automation, Redis, Celery & Market-Aware Scheduling (PAPER mode only)
+    REDIS_URL: SecretStr = Field(default=SecretStr("redis://127.0.0.1:6379/0"))
+    CELERY_BROKER_URL: SecretStr | None = None
+    CELERY_RESULT_BACKEND: SecretStr | None = None
+    CELERY_TASK_ALWAYS_EAGER: bool = False
+    AUTOMATION_ENABLED: bool = False
+    AUTOMATION_AI_RESEARCH_ENABLED: bool = False
+    AUTOMATION_AUTO_EXECUTE_APPROVED: bool = False
+    AUTOMATION_SYMBOLS: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "RELIANCE",
+            "TCS",
+            "INFY",
+            "HDFCBANK",
+            "ICICIBANK",
+            "SBIN",
+            "NIFTYBEES",
+        ]
+    )
+    AUTOMATION_EXCHANGE: str = Field(default="NSE", min_length=2, max_length=16)
+    AUTOMATION_INTERVAL: CandleInterval = CandleInterval.ONE_DAY
+    AUTOMATION_STRATEGY_ID: str = Field(default="trend_following_ema_macd", min_length=1)
+    AUTOMATION_ORDER_QUANTITY: Quantity = Field(default=Decimal("1"), gt=0)
+    AUTOMATION_BENCHMARK_SYMBOL: str = Field(default="NIFTYBEES", min_length=1, max_length=32)
+    AUTOMATION_MARKET_DATA_INTERVAL_SECONDS: int = Field(default=60, ge=10, le=3600)
+    AUTOMATION_CYCLE_INTERVAL_SECONDS: int = Field(default=300, ge=30, le=86400)
+    AUTOMATION_MONITOR_INTERVAL_SECONDS: int = Field(default=30, ge=5, le=600)
+    AUTOMATION_HEARTBEAT_TTL_SECONDS: int = Field(default=90, ge=15, le=600)
+    AUTOMATION_LOCK_TTL_SECONDS: int = Field(default=120, ge=15, le=1800)
+    AUTOMATION_STALE_JOB_MINUTES: int = Field(default=10, ge=1, le=240)
+    AUTOMATION_TASK_MAX_RETRIES: int = Field(default=3, ge=0, le=10)
+    AUTOMATION_RETRY_BACKOFF_SECONDS: int = Field(default=10, ge=1, le=300)
+    AUTOMATION_CANDLE_LOOKBACK_DAYS: int = Field(default=90, ge=5, le=730)
+    AUTOMATION_PRE_OPEN_SYNC_HOUR_IST: int = Field(default=9, ge=0, le=23)
+    AUTOMATION_PRE_OPEN_SYNC_MINUTE_IST: int = Field(default=0, ge=0, le=59)
+    AUTOMATION_DAILY_REPORT_HOUR_IST: int = Field(default=15, ge=0, le=23)
+    AUTOMATION_DAILY_REPORT_MINUTE_IST: int = Field(default=45, ge=0, le=59)
+    AUTOMATION_PENDING_ORDER_MAX_AGE_MINUTES: int = Field(default=60, ge=1, le=10080)
+    AUTOMATION_POSITION_LOSS_ALERT_PCT: Decimal = Field(
+        default=Decimal("5.00"), gt=0, le=100
+    )
+
     @field_validator("EXECUTION_MODE", mode="before")
     @classmethod
     def _enforce_paper_mode(cls, value: Any) -> ExecutionMode:
@@ -163,6 +211,26 @@ class Settings(BaseSettings):
             if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
                 raise ValueError(f"Invalid CORS origin URL: {origin!r}.")
         return origins
+
+    @field_validator("AUTOMATION_SYMBOLS", mode="before")
+    @classmethod
+    def _parse_automation_symbols(cls, value: Any) -> list[str]:
+        if isinstance(value, list):
+            symbols = [str(item).strip().upper() for item in value if str(item).strip()]
+        elif isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if not isinstance(parsed, list):
+                    raise ValueError("AUTOMATION_SYMBOLS JSON value must be a list.")
+                symbols = [str(item).strip().upper() for item in parsed if str(item).strip()]
+            else:
+                symbols = [item.strip().upper() for item in raw.split(",") if item.strip()]
+        else:
+            raise ValueError("AUTOMATION_SYMBOLS must be a comma-separated string or list.")
+        return list(dict.fromkeys(symbols))
 
     @model_validator(mode="after")
     def _validate_cross_field_rules(self) -> "Settings":
@@ -243,7 +311,44 @@ class Settings(BaseSettings):
                 "MARKET_DATA_RETRY_MAX_SECONDS must be >= MARKET_DATA_RETRY_BASE_SECONDS."
             )
 
+        for env_name, secret_val in (
+            ("REDIS_URL", self.REDIS_URL),
+            ("CELERY_BROKER_URL", self.CELERY_BROKER_URL),
+            ("CELERY_RESULT_BACKEND", self.CELERY_RESULT_BACKEND),
+        ):
+            if secret_val is None:
+                continue
+            raw_redis = secret_val.get_secret_value().strip()
+            parsed_redis = urlparse(raw_redis)
+            if parsed_redis.scheme.lower() not in REDIS_SCHEMES or not parsed_redis.hostname:
+                raise ValueError(
+                    f"{env_name} must use redis:// or rediss:// scheme and include a hostname."
+                )
+
         return self
+
+    @property
+    def redis_url_value(self) -> str:
+        """Return raw Redis URL (never log this)."""
+        return self.REDIS_URL.get_secret_value()
+
+    @property
+    def celery_broker_url_value(self) -> str:
+        """Return effective Celery broker URL (never log this)."""
+        return (
+            self.CELERY_BROKER_URL.get_secret_value()
+            if self.CELERY_BROKER_URL is not None
+            else self.redis_url_value
+        )
+
+    @property
+    def celery_result_backend_value(self) -> str:
+        """Return effective Celery result backend URL (never log this)."""
+        return (
+            self.CELERY_RESULT_BACKEND.get_secret_value()
+            if self.CELERY_RESULT_BACKEND is not None
+            else self.redis_url_value
+        )
 
     @property
     def is_localhost_only(self) -> bool:

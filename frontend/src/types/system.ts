@@ -27,6 +27,7 @@ export interface PlatformCapabilities {
   market_data: boolean
   strategies: boolean
   ai_research: boolean
+  automation: boolean
   broker_execution: false
   live_trading: false
 }

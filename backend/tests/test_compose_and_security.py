@@ -13,12 +13,20 @@ def test_compose_defines_required_services_with_localhost_only_ports() -> None:
     data = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))
     services = data["services"]
 
-    assert set(services.keys()) == {"postgres", "backend", "frontend"}
+    assert set(services.keys()) == {
+        "postgres",
+        "redis",
+        "backend",
+        "celery-worker",
+        "celery-beat",
+        "frontend",
+    }
 
     for service_name, service_cfg in services.items():
         assert "healthcheck" in service_cfg, f"{service_name} must define a healthcheck"
         ports = service_cfg.get("ports", [])
-        assert ports, f"{service_name} must expose its localhost port"
+        if service_name in {"postgres", "redis", "backend", "frontend"}:
+            assert ports, f"{service_name} must expose its localhost port"
         for mapping in ports:
             assert isinstance(mapping, str)
             assert mapping.startswith("127.0.0.1:"), (
@@ -26,3 +34,7 @@ def test_compose_defines_required_services_with_localhost_only_ports() -> None:
             )
 
     assert services["backend"]["environment"]["EXECUTION_MODE"] == "PAPER"
+    assert services["celery-worker"]["environment"]["EXECUTION_MODE"] == "PAPER"
+    assert services["celery-beat"]["environment"]["EXECUTION_MODE"] == "PAPER"
+    assert services["celery-worker"]["environment"]["TZ"] == "Asia/Kolkata"
+    assert services["celery-beat"]["environment"]["TZ"] == "Asia/Kolkata"

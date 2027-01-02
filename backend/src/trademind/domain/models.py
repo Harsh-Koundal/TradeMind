@@ -186,6 +186,7 @@ class PlatformCapabilities(DomainModel):
     market_data: Literal[True] = True
     strategies: Literal[True] = True
     ai_research: Literal[True] = True
+    automation: Literal[True] = True
     broker_execution: Literal[False] = False
     live_trading: Literal[False] = False
 
@@ -196,7 +197,7 @@ class SystemInfoResponse(DomainModel):
     app_name: str
     version: str
     environment: str
-    phase: str = "Phase 6 — Advisory AI Research"
+    phase: str = "Phase 8 — Automation & Workers"
     execution_mode: Literal[ExecutionMode.PAPER] = ExecutionMode.PAPER
     supported_execution_modes: list[ExecutionMode] = Field(
         default_factory=lambda: [ExecutionMode.PAPER]

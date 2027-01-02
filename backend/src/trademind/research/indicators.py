@@ -4,7 +4,7 @@ All indicator functions:
 - Operate solely on `CompletedCandleBar` sequences ordered ascending by `open_time`.
 - Use exact `Decimal` arithmetic (`ROUND_HALF_EVEN`) — no floats or third-party randomness.
 - Return `None` (never `NaN`, `Infinity`, or fabricated values) when warm-up bars are insufficient.
-- Use `filter_completed_candles(candles, as_of_utc)` to strip any bar where `close_time > as_of_utc`.
+- Use `filter_completed_candles(candles, as_of_utc)` to strip bars where `close_time > as_of_utc`.
 """
 
 from collections.abc import Sequence

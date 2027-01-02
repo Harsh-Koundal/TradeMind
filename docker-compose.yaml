@@ -1,5 +1,82 @@
 name: trademind
 
+x-backend-env: &backend-env
+  APP_NAME: ${APP_NAME:-TradeMind AI}
+  APP_ENV: ${APP_ENV:-development}
+  APP_VERSION: ${APP_VERSION:-0.1.0}
+  EXECUTION_MODE: PAPER
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+  DEFAULT_BASE_CURRENCY: ${DEFAULT_BASE_CURRENCY:-USD}
+  PORTFOLIO_STARTING_CAPITAL: ${PORTFOLIO_STARTING_CAPITAL:-200}
+  AI_PROVIDER: ${AI_PROVIDER:-mock}
+  AI_MODEL: ${AI_MODEL:-}
+  AI_EVIDENCE_FILE: ${AI_EVIDENCE_FILE:-}
+  AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
+  AI_CACHE_SECONDS: ${AI_CACHE_SECONDS:-60}
+  AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-0}
+  AI_MAX_USD_PER_MILLION_TOKENS: ${AI_MAX_USD_PER_MILLION_TOKENS:-0}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  PAPER_MAX_EXPOSURE_INR: ${PAPER_MAX_EXPOSURE_INR:-100000}
+  PAPER_MAX_SYMBOL_INR: ${PAPER_MAX_SYMBOL_INR:-25000}
+  PAPER_MAX_LOSS_INR: ${PAPER_MAX_LOSS_INR:-1000}
+  PAPER_MAX_POSITIONS: ${PAPER_MAX_POSITIONS:-10}
+  PAPER_FEE_BPS: ${PAPER_FEE_BPS:-0}
+  PAPER_SPREAD_BPS: ${PAPER_SPREAD_BPS:-0}
+  PAPER_SLIPPAGE_BPS: ${PAPER_SLIPPAGE_BPS:-0}
+  PAPER_LOTS_PER_EVENT: ${PAPER_LOTS_PER_EVENT:-1}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-trademind}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-trademind}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+  DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-10}
+  DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-5}
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/0
+  CELERY_RESULT_BACKEND: redis://redis:6379/0
+  AUTOMATION_ENABLED: ${AUTOMATION_ENABLED:-true}
+  AUTOMATION_AI_RESEARCH_ENABLED: ${AUTOMATION_AI_RESEARCH_ENABLED:-false}
+  AUTOMATION_AUTO_EXECUTE_APPROVED: ${AUTOMATION_AUTO_EXECUTE_APPROVED:-false}
+  AUTOMATION_SYMBOLS: ${AUTOMATION_SYMBOLS:-RELIANCE,TCS,INFY,HDFCBANK,ICICIBANK,SBIN,NIFTYBEES}
+  AUTOMATION_EXCHANGE: ${AUTOMATION_EXCHANGE:-NSE}
+  AUTOMATION_INTERVAL: ${AUTOMATION_INTERVAL:-ONE_DAY}
+  AUTOMATION_STRATEGY_ID: ${AUTOMATION_STRATEGY_ID:-trend_following_ema_macd}
+  AUTOMATION_ORDER_QUANTITY: ${AUTOMATION_ORDER_QUANTITY:-1}
+  AUTOMATION_BENCHMARK_SYMBOL: ${AUTOMATION_BENCHMARK_SYMBOL:-NIFTYBEES}
+  AUTOMATION_MARKET_DATA_INTERVAL_SECONDS: ${AUTOMATION_MARKET_DATA_INTERVAL_SECONDS:-60}
+  AUTOMATION_CYCLE_INTERVAL_SECONDS: ${AUTOMATION_CYCLE_INTERVAL_SECONDS:-300}
+  AUTOMATION_MONITOR_INTERVAL_SECONDS: ${AUTOMATION_MONITOR_INTERVAL_SECONDS:-30}
+  AUTOMATION_HEARTBEAT_TTL_SECONDS: ${AUTOMATION_HEARTBEAT_TTL_SECONDS:-90}
+  AUTOMATION_LOCK_TTL_SECONDS: ${AUTOMATION_LOCK_TTL_SECONDS:-120}
+  AUTOMATION_STALE_JOB_MINUTES: ${AUTOMATION_STALE_JOB_MINUTES:-10}
+  AUTOMATION_PRE_OPEN_SYNC_HOUR_IST: ${AUTOMATION_PRE_OPEN_SYNC_HOUR_IST:-9}
+  AUTOMATION_PRE_OPEN_SYNC_MINUTE_IST: ${AUTOMATION_PRE_OPEN_SYNC_MINUTE_IST:-0}
+  AUTOMATION_DAILY_REPORT_HOUR_IST: ${AUTOMATION_DAILY_REPORT_HOUR_IST:-15}
+  AUTOMATION_DAILY_REPORT_MINUTE_IST: ${AUTOMATION_DAILY_REPORT_MINUTE_IST:-45}
+  AUTOMATION_PENDING_ORDER_MAX_AGE_MINUTES: ${AUTOMATION_PENDING_ORDER_MAX_AGE_MINUTES:-60}
+  AUTOMATION_POSITION_LOSS_ALERT_PCT: ${AUTOMATION_POSITION_LOSS_ALERT_PCT:-5.00}
+  MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-fixture}
+  MARKET_DATA_DEFAULT_EXCHANGE: ${MARKET_DATA_DEFAULT_EXCHANGE:-NSE}
+  MARKET_DATA_QUOTE_MAX_AGE_SECONDS: ${MARKET_DATA_QUOTE_MAX_AGE_SECONDS:-120}
+  MARKET_DATA_DAILY_CANDLE_MAX_AGE_DAYS: ${MARKET_DATA_DAILY_CANDLE_MAX_AGE_DAYS:-4}
+  MARKET_DATA_INTRADAY_CANDLE_MAX_AGE_SECONDS: ${MARKET_DATA_INTRADAY_CANDLE_MAX_AGE_SECONDS:-900}
+  MARKET_DATA_REQUEST_TIMEOUT_SECONDS: ${MARKET_DATA_REQUEST_TIMEOUT_SECONDS:-10}
+  MARKET_DATA_MAX_RETRIES: ${MARKET_DATA_MAX_RETRIES:-3}
+  MARKET_DATA_RETRY_BASE_SECONDS: ${MARKET_DATA_RETRY_BASE_SECONDS:-0.5}
+  MARKET_DATA_RETRY_MAX_SECONDS: ${MARKET_DATA_RETRY_MAX_SECONDS:-8.0}
+  ANGELONE_API_KEY: ${ANGELONE_API_KEY:-}
+  ANGELONE_CLIENT_CODE: ${ANGELONE_CLIENT_CODE:-}
+  ANGELONE_PIN: ${ANGELONE_PIN:-}
+  ANGELONE_TOTP_SECRET: ${ANGELONE_TOTP_SECRET:-}
+  ANGELONE_BASE_URL: ${ANGELONE_BASE_URL:-https://apiconnect.angelone.in}
+  ANGELONE_SCRIP_MASTER_URL: ${ANGELONE_SCRIP_MASTER_URL:-https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json}
+  ANGELONE_CLIENT_LOCAL_IP: ${ANGELONE_CLIENT_LOCAL_IP:-127.0.0.1}
+  ANGELONE_CLIENT_PUBLIC_IP: ${ANGELONE_CLIENT_PUBLIC_IP:-127.0.0.1}
+  ANGELONE_MAC_ADDRESS: ${ANGELONE_MAC_ADDRESS:-00:00:00:00:00:00}
+  ANGELONE_HISTORICAL_RPS: ${ANGELONE_HISTORICAL_RPS:-2.5}
+  ANGELONE_QUOTE_RPS: ${ANGELONE_QUOTE_RPS:-1.0}
+  ANGELONE_MAX_QUOTE_BATCH_SIZE: ${ANGELONE_MAX_QUOTE_BATCH_SIZE:-50}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -21,72 +98,41 @@ services:
     networks:
       - trademind_net
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - trademind_net
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      APP_NAME: ${APP_NAME:-TradeMind AI}
-      APP_ENV: ${APP_ENV:-development}
-      APP_VERSION: ${APP_VERSION:-0.1.0}
-      EXECUTION_MODE: PAPER
+      <<: *backend-env
       # Inside the container we must bind 0.0.0.0 so Docker port publishing works;
       # host exposure below is strictly restricted to 127.0.0.1.
       HOST: 0.0.0.0
       PORT: "8000"
       ALLOW_NON_LOCALHOST_BIND: "true"
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      LOG_FORMAT: ${LOG_FORMAT:-json}
-      DEFAULT_BASE_CURRENCY: ${DEFAULT_BASE_CURRENCY:-USD}
-      PORTFOLIO_STARTING_CAPITAL: ${PORTFOLIO_STARTING_CAPITAL:-200}
-      AI_PROVIDER: ${AI_PROVIDER:-mock}
-      AI_MODEL: ${AI_MODEL:-}
-      AI_EVIDENCE_FILE: ${AI_EVIDENCE_FILE:-}
-      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-15}
-      AI_CACHE_SECONDS: ${AI_CACHE_SECONDS:-60}
-      AI_DAILY_BUDGET_USD: ${AI_DAILY_BUDGET_USD:-0}
-      AI_MAX_USD_PER_MILLION_TOKENS: ${AI_MAX_USD_PER_MILLION_TOKENS:-0}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      PAPER_MAX_EXPOSURE_INR: ${PAPER_MAX_EXPOSURE_INR:-100000}
-      PAPER_MAX_SYMBOL_INR: ${PAPER_MAX_SYMBOL_INR:-25000}
-      PAPER_MAX_LOSS_INR: ${PAPER_MAX_LOSS_INR:-1000}
-      PAPER_MAX_POSITIONS: ${PAPER_MAX_POSITIONS:-10}
-      PAPER_FEE_BPS: ${PAPER_FEE_BPS:-0}
-      PAPER_SPREAD_BPS: ${PAPER_SPREAD_BPS:-0}
-      PAPER_SLIPPAGE_BPS: ${PAPER_SLIPPAGE_BPS:-0}
-      PAPER_LOTS_PER_EVENT: ${PAPER_LOTS_PER_EVENT:-1}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-trademind}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-trademind}
-      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
-      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
-      DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-10}
-      DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-5}
-      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-fixture}
-      MARKET_DATA_DEFAULT_EXCHANGE: ${MARKET_DATA_DEFAULT_EXCHANGE:-NSE}
-      MARKET_DATA_QUOTE_MAX_AGE_SECONDS: ${MARKET_DATA_QUOTE_MAX_AGE_SECONDS:-120}
-      MARKET_DATA_DAILY_CANDLE_MAX_AGE_DAYS: ${MARKET_DATA_DAILY_CANDLE_MAX_AGE_DAYS:-4}
-      MARKET_DATA_INTRADAY_CANDLE_MAX_AGE_SECONDS: ${MARKET_DATA_INTRADAY_CANDLE_MAX_AGE_SECONDS:-900}
-      MARKET_DATA_REQUEST_TIMEOUT_SECONDS: ${MARKET_DATA_REQUEST_TIMEOUT_SECONDS:-10}
-      MARKET_DATA_MAX_RETRIES: ${MARKET_DATA_MAX_RETRIES:-3}
-      MARKET_DATA_RETRY_BASE_SECONDS: ${MARKET_DATA_RETRY_BASE_SECONDS:-0.5}
-      MARKET_DATA_RETRY_MAX_SECONDS: ${MARKET_DATA_RETRY_MAX_SECONDS:-8.0}
-      ANGELONE_API_KEY: ${ANGELONE_API_KEY:-}
-      ANGELONE_CLIENT_CODE: ${ANGELONE_CLIENT_CODE:-}
-      ANGELONE_PIN: ${ANGELONE_PIN:-}
-      ANGELONE_TOTP_SECRET: ${ANGELONE_TOTP_SECRET:-}
-      ANGELONE_BASE_URL: ${ANGELONE_BASE_URL:-https://apiconnect.angelone.in}
-      ANGELONE_SCRIP_MASTER_URL: ${ANGELONE_SCRIP_MASTER_URL:-https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json}
-      ANGELONE_CLIENT_LOCAL_IP: ${ANGELONE_CLIENT_LOCAL_IP:-127.0.0.1}
-      ANGELONE_CLIENT_PUBLIC_IP: ${ANGELONE_CLIENT_PUBLIC_IP:-127.0.0.1}
-      ANGELONE_MAC_ADDRESS: ${ANGELONE_MAC_ADDRESS:-00:00:00:00:00:00}
-      ANGELONE_HISTORICAL_RPS: ${ANGELONE_HISTORICAL_RPS:-2.5}
-      ANGELONE_QUOTE_RPS: ${ANGELONE_QUOTE_RPS:-1.0}
-      ANGELONE_MAX_QUOTE_BATCH_SIZE: ${ANGELONE_MAX_QUOTE_BATCH_SIZE:-50}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test:
@@ -99,6 +145,83 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 15s
+    networks:
+      - trademind_net
+
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command:
+      [
+        "celery",
+        "-A",
+        "trademind.automation.celery_app:celery_app",
+        "worker",
+        "--loglevel=info",
+        "--concurrency=2",
+        "--queues=celery,market_data,strategy,monitor,maintenance",
+        "--hostname=trademind-worker@%h",
+      ]
+    environment:
+      <<: *backend-env
+      TZ: Asia/Kolkata
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "celery",
+          "-A",
+          "trademind.automation.celery_app:celery_app",
+          "inspect",
+          "ping",
+          "--timeout=5",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    networks:
+      - trademind_net
+
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command:
+      [
+        "celery",
+        "-A",
+        "trademind.automation.celery_app:celery_app",
+        "beat",
+        "--loglevel=info",
+        "--schedule=/tmp/celerybeat-schedule",
+      ]
+    environment:
+      <<: *backend-env
+      TZ: Asia/Kolkata
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/celerybeat-schedule || test -f /tmp/celerybeat-schedule.db"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
       start_period: 15s
     networks:
       - trademind_net
@@ -124,6 +247,7 @@ services:
 
 volumes:
   postgres_data:
+  redis_data:
 
 networks:
   trademind_net:

@@ -82,7 +82,7 @@ class MomentumStrategy(ResearchStrategy):
     def description(self) -> str:
         return (
             "Experimental baseline emitting BUY/SELL/HOLD candidates using rate-of-change "
-            "momentum, RSI regime bands, relative volume confirmation, and optional relative strength."
+            "momentum, RSI regime bands, relative volume, and optional relative strength."
         )
 
     def default_params(self) -> MomentumParams:
@@ -115,7 +115,11 @@ class MomentumStrategy(ResearchStrategy):
             self.version,
             cfg.model_dump(mode="json"),
         )
-        as_of = as_of_utc.replace(tzinfo=UTC) if as_of_utc.tzinfo is None else as_of_utc.astimezone(UTC)
+        as_of = (
+            as_of_utc.replace(tzinfo=UTC)
+            if as_of_utc.tzinfo is None
+            else as_of_utc.astimezone(UTC)
+        )
 
         snapshot = compute_indicator_snapshot(
             symbol=symbol,
@@ -264,12 +268,15 @@ class MomentumStrategy(ResearchStrategy):
         if bull_mom and bull_rsi and vol_ok and rs_ok:
             action = SignalAction.BUY
             confidence = Decimal("0.72")
-            if snapshot.relative_strength and snapshot.relative_strength.excess_return_pct > Decimal("0"):
+            if (
+                snapshot.relative_strength
+                and snapshot.relative_strength.excess_return_pct > Decimal("0")
+            ):
                 confidence = Decimal("0.82")
             summary = (
                 f"BUY candidate: positive momentum ({snapshot.momentum_pct}%), "
                 f"RSI ({snapshot.rsi}) in [{cfg.rsi_buy_min}, {cfg.rsi_buy_max}], "
-                f"and relative volume ({snapshot.volume.relative_volume}) >= {cfg.min_relative_volume}."
+                f"and rel_vol ({snapshot.volume.relative_volume}) >= {cfg.min_relative_volume}."
             )
         elif bear_mom and bear_rsi and vol_ok:
             action = SignalAction.SELL
@@ -277,7 +284,7 @@ class MomentumStrategy(ResearchStrategy):
             summary = (
                 f"SELL candidate: negative momentum ({snapshot.momentum_pct}%), "
                 f"weak RSI ({snapshot.rsi} <= {cfg.rsi_sell_max}), "
-                f"and relative volume ({snapshot.volume.relative_volume}) >= {cfg.min_relative_volume}."
+                f"and rel_vol ({snapshot.volume.relative_volume}) >= {cfg.min_relative_volume}."
             )
         else:
             action = SignalAction.HOLD

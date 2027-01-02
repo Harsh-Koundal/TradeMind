@@ -5,6 +5,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import redis
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
@@ -13,6 +14,8 @@ from trademind.ai.gateway import Gateway, build_provider
 from trademind.ai.providers import AIProvider
 from trademind.api.router import api_v1_router
 from trademind.api.routes.health import health_router
+from trademind.automation.locks import build_redis_client
+from trademind.automation.runtime import build_automation_service
 from trademind.core.config import Settings, get_settings
 from trademind.core.errors import register_exception_handlers, resolve_request_id
 from trademind.core.logging import configure_logging, request_id_ctx
@@ -31,6 +34,7 @@ def create_app(
     engine: Engine | None = None,
     market_data_provider: MarketDataProvider | None = None,
     ai_provider: AIProvider | None = None,
+    redis_client: redis.Redis | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -54,6 +58,25 @@ def create_app(
         settings=resolved_settings,
     )
     research_service = ResearchService()
+    ai_gateway = Gateway(ai_provider or build_provider(resolved_settings))
+    resolved_redis = (
+        redis_client
+        if redis_client is not None
+        else (
+            build_redis_client(resolved_settings.redis_url_value)
+            if resolved_settings.APP_ENV != "test"
+            else None
+        )
+    )
+    automation_service = build_automation_service(
+        session_factory=session_factory,
+        settings=resolved_settings,
+        calendar=calendar,
+        market_data_service=market_data_service,
+        research_service=research_service,
+        ai_gateway=ai_gateway,
+        redis_client=resolved_redis,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -83,7 +106,7 @@ def create_app(
         version=resolved_settings.APP_VERSION,
         description=(
             "Locally hosted, single-user algorithmic stock research and paper trading "
-            "platform (Phase 6 — advisory AI research, PAPER mode only)."
+            "platform (Phase 8 — automated PAPER engine, Redis/Celery workers)."
         ),
         lifespan=lifespan,
     )
@@ -95,7 +118,9 @@ def create_app(
     app.state.market_data_provider = resolved_provider
     app.state.market_data_service = market_data_service
     app.state.research_service = research_service
-    app.state.ai_gateway = Gateway(ai_provider or build_provider(resolved_settings))
+    app.state.ai_gateway = ai_gateway
+    app.state.redis_client = resolved_redis
+    app.state.automation_service = automation_service
 
     if resolved_settings.CORS_ORIGINS:
         app.add_middleware(

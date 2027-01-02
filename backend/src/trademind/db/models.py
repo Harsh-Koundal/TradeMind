@@ -627,3 +627,134 @@ class AIUsageRecord(Base):
     __table_args__ = (CheckConstraint("reserved_micros >= 0", name="usage_nonnegative"),)
     day: Mapped[str] = mapped_column(String(10), primary_key=True)
     reserved_micros: Mapped[int] = mapped_column(BigInteger)
+
+
+class AutomationStateRecord(Base):
+    """Singleton control state for automated PAPER engine (pause, resume, kill switch)."""
+
+    __tablename__ = "automation_state"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton_row"),
+        CheckConstraint("state IN ('RUNNING', 'PAUSED', 'KILLED')", name="valid_state"),
+        CheckConstraint("execution_mode = 'PAPER'", name="paper_mode_only"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="RUNNING")
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="PAPER")
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(64), nullable=False, default="system")
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    killed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_market_data_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_cycle_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_monitor_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_daily_report_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class AutomationJobRecord(Base):
+    """Idempotent audit log for scheduled and manual automation jobs."""
+
+    __tablename__ = "automation_jobs"
+    __table_args__ = (
+        CheckConstraint("execution_mode = 'PAPER'", name="paper_mode_only"),
+        CheckConstraint(
+            "job_type IN ('MARKET_DATA_SYNC', 'PRE_OPEN_SYNC', 'STRATEGY_CYCLE', "
+            "'ORDER_MONITOR', 'DAILY_REPORT', 'RESTART_RECOVERY', 'HEARTBEAT')",
+            name="valid_job_type",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'RUNNING', 'SUCCEEDED', 'SKIPPED', 'FAILED')",
+            name="valid_status",
+        ),
+        CheckConstraint("attempts >= 0", name="attempts_non_negative"),
+        Index("ix_automation_jobs_type_status", "job_type", "status"),
+        Index("ix_automation_jobs_started", "started_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    job_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="PAPER")
+    worker_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    scheduled_for: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    summary: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class WorkerHeartbeatRecord(Base):
+    """Durable heartbeat registry for Celery worker, beat scheduler, and API processes."""
+
+    __tablename__ = "worker_heartbeats"
+    __table_args__ = (
+        CheckConstraint("role IN ('worker', 'beat', 'api')", name="valid_role"),
+        CheckConstraint("status IN ('ONLINE', 'DEGRADED', 'OFFLINE')", name="valid_status"),
+        CheckConstraint("execution_mode = 'PAPER'", name="paper_mode_only"),
+    )
+
+    worker_name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    hostname: Mapped[str] = mapped_column(String(128), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="ONLINE")
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="PAPER")
+    last_heartbeat_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    metadata_json: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class DailyReportRecord(Base):
+    """Idempotent end-of-day operational & paper-portfolio summary per IST date."""
+
+    __tablename__ = "daily_reports"
+    __table_args__ = (CheckConstraint("execution_mode = 'PAPER'", name="paper_mode_only"),)
+
+    report_date: Mapped[str] = mapped_column(String(10), primary_key=True)
+    timezone: Mapped[str] = mapped_column(String(32), nullable=False, default="Asia/Kolkata")
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="PAPER")
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    summary: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class MonitoringAlertRecord(Base):
+    """Deduplicated alerts raised by independent order, position, and worker monitoring."""
+
+    __tablename__ = "monitoring_alerts"
+    __table_args__ = (
+        CheckConstraint("severity IN ('INFO', 'WARNING', 'CRITICAL')", name="valid_severity"),
+        CheckConstraint(
+            "category IN ('PENDING_ORDER', 'OPEN_POSITION', 'STALE_QUOTE', "
+            "'WORKER_HEALTH', 'LOSS_LIMIT', 'RECOVERY', 'KILL_SWITCH')",
+            name="valid_category",
+        ),
+        Index("ix_monitoring_alerts_created", "created_at"),
+        Index("ix_monitoring_alerts_ack", "acknowledged"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    alert_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    category: Mapped[str] = mapped_column(String(24), nullable=False)
+    symbol: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    details: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False, default=dict)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )

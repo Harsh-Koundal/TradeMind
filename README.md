@@ -2,8 +2,8 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 6 — Advisory AI research**
-> All balances and transactions are simulated. Broker access remains read-only.
+> **Phase 8 — Automated PAPER engine (Redis, Celery & market-aware scheduling)**
+> All balances and transactions are strictly simulated (`PAPER` mode). Broker access remains read-only.
 
 ---
 
@@ -617,6 +617,57 @@ HOLD. Up to 128 validated assessments are cached per process by model, provider,
 prompt version and evidence content, including source timestamps. Expired entries
 are never used and risk checks run again on cache hits.
 
+## Phase 8 — Automation, Redis & Celery Workers
+
+API, Celery workers, and Celery Beat all run from the **same backend codebase and Docker image** (`backend/Dockerfile`). Scheduling uses the exchange calendar (`NSEMarketCalendar`) in **`Asia/Kolkata` (IST)**.
+
+### Services (`docker-compose.yaml`)
+
+- `postgres` (`127.0.0.1:5432`) — durable database state & migrations
+- `redis` (`127.0.0.1:6379`) — AOF-persisted Celery broker, result backend, distributed job locks, and TTL heartbeats
+- `backend` (`127.0.0.1:8000`) — FastAPI API (runs `alembic upgrade head` on startup)
+- `celery-worker` — executes queued tasks across `celery`, `market_data`, `strategy`, `monitor`, `maintenance` queues with `task_acks_late=True`, `task_reject_on_worker_lost=True`, and bounded retries
+- `celery-beat` — emits market-aware periodic jobs in `Asia/Kolkata` timezone (pre-open sync, market-data refresh, strategy cycle, independent order/position monitor, daily report, restart recovery, heartbeats)
+- `frontend` (`127.0.0.1:5173`) — React UI (engine continues operating when the browser is closed)
+
+### Local Worker Commands (Outside Docker)
+
+```bash
+cd backend
+set -a && source ../.env && set +a
+
+# Start Redis only (or use local redis-server)
+docker compose up -d redis
+
+# Worker (same codebase)
+.venv/bin/celery -A trademind.automation.celery_app:celery_app worker --loglevel=info \
+  --queues=celery,market_data,strategy,monitor,maintenance --concurrency=2
+
+# Beat scheduler (Asia/Kolkata)
+.venv/bin/celery -A trademind.automation.celery_app:celery_app beat --loglevel=info \
+  --schedule=/tmp/celerybeat-schedule
+```
+
+### Automation API Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/automation/status` | Unified state, kill switch, Redis health, NSE session (IST), heartbeats & recent jobs |
+| `POST` | `/api/v1/automation/pause` | Pause automated market-data and strategy cycles |
+| `POST` | `/api/v1/automation/resume` | Resume scheduling (requires `{"reset_kill_switch": true}` if killed) |
+| `POST` | `/api/v1/automation/kill-switch` | Emergency stop: cancels pending PAPER orders, releases reservations & halts engine |
+| `GET` | `/api/v1/automation/jobs` | Paginated idempotent job history (`job_type`, `status`) |
+| `GET` | `/api/v1/automation/heartbeats` | Worker, Beat & API heartbeats |
+| `GET` | `/api/v1/automation/alerts` | Monitoring alerts (pending order age, stale quotes, drawdown, recovery) |
+| `POST` | `/api/v1/automation/alerts/{alert_id}/acknowledge` | Acknowledge an alert |
+| `GET` | `/api/v1/automation/reports/daily` | List daily operational & PAPER portfolio reports (`Asia/Kolkata`) |
+| `GET` | `/api/v1/automation/reports/daily/{report_date}` | Fetch a specific IST daily report (`YYYY-MM-DD`) |
+| `POST` | `/api/v1/automation/reports/daily/generate` | Generate/refresh an IST daily report |
+| `POST` | `/api/v1/automation/run/market-data` | Manually trigger market-data sync (`force=true` bypasses session window) |
+| `POST` | `/api/v1/automation/run/cycle` | Manually trigger strategy / optional AI / approved PAPER order cycle |
+| `POST` | `/api/v1/automation/run/monitor` | Manually trigger independent pending-order and open-position monitor |
+| `POST` | `/api/v1/automation/run/recover` | Recover stale `RUNNING` jobs and mark expired worker heartbeats offline |
+
 ## Running Tests & Checks
 
 ### Backend
@@ -640,7 +691,7 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 6)
+## Explicit Non-Goals (Through Phase 8)
 
 The following are intentionally **not** implemented yet:
 - Broker order execution or real-money transactions (`LIVE` mode)

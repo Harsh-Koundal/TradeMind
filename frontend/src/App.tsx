@@ -67,6 +67,7 @@ export function App() {
         { label: 'Read-only market data', enabled: snapshot.systemInfo.capabilities.market_data },
         { label: 'Research strategies (no orders)', enabled: snapshot.systemInfo.capabilities.strategies },
         { label: 'AI research engine', enabled: snapshot.systemInfo.capabilities.ai_research },
+        { label: 'Automated PAPER engine', enabled: snapshot.systemInfo.capabilities.automation },
         { label: 'Broker order execution', enabled: snapshot.systemInfo.capabilities.broker_execution },
         { label: 'Live real-money trading', enabled: snapshot.systemInfo.capabilities.live_trading },
       ]
@@ -80,7 +81,7 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-white">TradeMind AI</h1>
               <StatusBadge label="Paper Mode Only" tone="paper" />
-              <StatusBadge label="Phase 6" tone="neutral" />
+              <StatusBadge label="Phase 8" tone="neutral" />
             </div>
             <p className="mt-2 text-sm text-slate-400">
               Locally hosted, single-user algorithmic stock research and paper trading platform

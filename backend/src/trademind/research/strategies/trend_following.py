@@ -117,7 +117,11 @@ class TrendFollowingStrategy(ResearchStrategy):
             self.version,
             cfg.model_dump(mode="json"),
         )
-        as_of = as_of_utc.replace(tzinfo=UTC) if as_of_utc.tzinfo is None else as_of_utc.astimezone(UTC)
+        as_of = (
+            as_of_utc.replace(tzinfo=UTC)
+            if as_of_utc.tzinfo is None
+            else as_of_utc.astimezone(UTC)
+        )
 
         snapshot = compute_indicator_snapshot(
             symbol=symbol,
@@ -212,7 +216,10 @@ class TrendFollowingStrategy(ResearchStrategy):
         factors = [
             ExplanationFactor(
                 name="ema_alignment",
-                observed=f"EMA{cfg.ema_fast}={snapshot.ema_fast} vs EMA{cfg.ema_slow}={snapshot.ema_slow}",
+                observed=(
+                    f"EMA{cfg.ema_fast}={snapshot.ema_fast} vs "
+                    f"EMA{cfg.ema_slow}={snapshot.ema_slow}"
+                ),
                 condition=f"EMA{cfg.ema_fast} > EMA{cfg.ema_slow} (bull) / < (bear)",
                 passed=bull_ema or bear_ema,
                 weight="bullish" if bull_ema else ("bearish" if bear_ema else "neutral"),
@@ -249,8 +256,11 @@ class TrendFollowingStrategy(ResearchStrategy):
         if bull_ema and bull_price and bull_macd and not_overbought:
             action = SignalAction.BUY
             confidence = Decimal("0.75")
-            if snapshot.volume and snapshot.volume.relative_volume is not None:
-                if snapshot.volume.relative_volume >= Decimal("1.2"):
+            if (
+                snapshot.volume
+                and snapshot.volume.relative_volume is not None
+                and snapshot.volume.relative_volume >= Decimal("1.2")
+            ):
                     confidence = Decimal("0.85")
             summary = (
                 f"BUY candidate: bullish EMA({cfg.ema_fast}/{cfg.ema_slow}) alignment, "
@@ -260,8 +270,11 @@ class TrendFollowingStrategy(ResearchStrategy):
         elif bear_ema and bear_price and bear_macd and not_oversold:
             action = SignalAction.SELL
             confidence = Decimal("0.75")
-            if snapshot.volume and snapshot.volume.relative_volume is not None:
-                if snapshot.volume.relative_volume >= Decimal("1.2"):
+            if (
+                snapshot.volume
+                and snapshot.volume.relative_volume is not None
+                and snapshot.volume.relative_volume >= Decimal("1.2")
+            ):
                     confidence = Decimal("0.85")
             summary = (
                 f"SELL candidate: bearish EMA({cfg.ema_fast}/{cfg.ema_slow}) alignment, "

@@ -74,5 +74,6 @@ def test_system_info_reports_phase6_capabilities(api_client: TestClient) -> None
     assert caps["market_data"] is True
     assert caps["strategies"] is True
     assert caps["ai_research"] is True
+    assert caps["automation"] is True
     assert caps["broker_execution"] is False
     assert caps["live_trading"] is False

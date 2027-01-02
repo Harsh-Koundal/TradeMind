@@ -7,6 +7,7 @@ from fastapi import Request
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from trademind.automation.service import AutomationService
 from trademind.core.config import Settings
 from trademind.db.session import session_scope
 from trademind.market_data.calendar import NSEMarketCalendar
@@ -43,3 +44,8 @@ def get_nse_calendar(request: Request) -> NSEMarketCalendar:
 def get_research_service(request: Request) -> ResearchService:
     """Return the app-scoped ResearchService."""
     return cast(ResearchService, request.app.state.research_service)
+
+
+def get_automation_service(request: Request) -> AutomationService:
+    """Return the app-scoped AutomationService."""
+    return cast(AutomationService, request.app.state.automation_service)

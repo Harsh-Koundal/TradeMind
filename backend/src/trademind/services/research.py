@@ -281,7 +281,10 @@ class ResearchService:
         stmt = (
             select(SignalCandidateRecord, InstrumentRecord)
             .join(InstrumentRecord, SignalCandidateRecord.instrument_id == InstrumentRecord.id)
-            .order_by(desc(SignalCandidateRecord.as_of_time), desc(SignalCandidateRecord.created_at))
+            .order_by(
+                desc(SignalCandidateRecord.as_of_time),
+                desc(SignalCandidateRecord.created_at),
+            )
         )
         if symbol:
             stmt = stmt.where(InstrumentRecord.symbol == symbol.strip().upper())
