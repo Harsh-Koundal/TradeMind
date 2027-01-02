@@ -2,10 +2,23 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 10 — Forward testing and manual strategy review**
+> **Phase 11 — TradingView personal paper review and handoff**
 > All balances and transactions are strictly simulated (`PAPER` mode). Broker access remains read-only.
 
 ---
+
+## Phase 11 · TradingView Paper Trading
+
+Open **TradingView Paper Trading** beside **System status**. This is a personal
+review and handoff page. OAuth, portfolio display, tool checks, final confirmation
+and order reconciliation happen in a separate personal MCP client. TradeMind
+has no TradingView connection or execution endpoint. The internal simulator
+and Angel One read-only feed remain separate.
+
+See [Phase 11 setup, safeguards and troubleshooting](docs/tradingview-paper.md)
+before use. No TradingView secrets belong in this project. Default fixture
+prices permit rehearsal only. Migration `20270102_0010` adds one local review
+guard. Keep the app single-user and on localhost.
 
 ## Architecture
 
@@ -96,7 +109,7 @@ curl http://127.0.0.1:8000/ready
 curl http://127.0.0.1:8000/api/v1/system/info
 ```
 
-Check that all six services are healthy, `/ready` returns HTTP 200 with migrations at head, and system info reports Phase 10 in PAPER mode. The backend image uses `/app/src` for both Alembic and application imports. Rebuild all backend services together after dependency changes.
+Check that all six services are healthy, `/ready` returns HTTP 200 with migrations at head, and system info reports Phase 11 in PAPER mode. The backend image uses `/app/src` for both Alembic and application imports. Rebuild all backend services together after dependency changes.
 
 4. Open the frontend at `http://127.0.0.1:5173`.
 
@@ -693,7 +706,7 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 10)
+## Explicit Non-Goals (Through Phase 11)
 
 The following are intentionally **not** implemented yet:
 - Broker order execution or real-money transactions (`LIVE` mode)

@@ -774,3 +774,17 @@ class ForwardSession(Base):
     run_id: Mapped[UUID] = mapped_column(ForeignKey("forward_runs.id"), primary_key=True)
     session_day: Mapped[str] = mapped_column(String(10), primary_key=True)
     journal: Mapped[str] = mapped_column(String)
+
+
+class HandoffGuard(Base):
+    """One local review slot. Never contains account snapshots or MCP responses."""
+
+    __tablename__ = "handoff_guard"
+    __table_args__ = (CheckConstraint("slot = 1", name="single_slot"),)
+
+    slot: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    intent: Mapped[UUID | None] = mapped_column(Uuid)
+    fingerprint: Mapped[str | None] = mapped_column(String(64))
+    account_digest: Mapped[str | None] = mapped_column(String(64))
+    expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unresolved: Mapped[bool] = mapped_column(Boolean, server_default=false())

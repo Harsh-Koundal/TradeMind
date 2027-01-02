@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchPlatformSnapshot } from './api/system'
+import { TradingViewPage } from './pages/TradingViewPage'
 import { ErrorBanner } from './components/ErrorBanner'
 import { StatusBadge, type BadgeTone } from './components/StatusBadge'
 import { StatusCard } from './components/StatusCard'
@@ -12,6 +13,7 @@ function checkTone(status: ComponentCheck['status']): BadgeTone {
 }
 
 export function App() {
+  const [tradingView, setTradingView] = useState(false)
   const [snapshot, setSnapshot] = useState<PlatformSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
@@ -98,7 +100,15 @@ export function App() {
           </button>
         </header>
 
+        <nav aria-label="Workspace" className="mt-5 flex flex-wrap gap-2 text-sm">
+          {['System status', 'TradingView Paper Trading'].map((label, i) => (
+            <button key={label} aria-pressed={tradingView === (i === 1)}
+              className="rounded-lg border border-slate-700 px-4 py-2 aria-pressed:border-sky-400 aria-pressed:bg-sky-950 aria-pressed:text-sky-200"
+              onClick={() => setTradingView(i === 1)}>{label}</button>
+          ))}
+        </nav>
         <main className="mt-8 space-y-6">
+          {tradingView ? <TradingViewPage /> : <>
           {loading && !snapshot ? (
             <div
               role="status"
@@ -197,6 +207,7 @@ export function App() {
               </footer>
             </>
           ) : null}
+          </>}
         </main>
       </div>
     </div>

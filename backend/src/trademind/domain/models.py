@@ -197,7 +197,7 @@ class SystemInfoResponse(DomainModel):
     app_name: str
     version: str
     environment: str
-    phase: str = "Phase 10 — Forward Testing"
+    phase: str = "Phase 11 — Personal Paper Handoff"
     execution_mode: Literal[ExecutionMode.PAPER] = ExecutionMode.PAPER
     supported_execution_modes: list[ExecutionMode] = Field(
         default_factory=lambda: [ExecutionMode.PAPER]

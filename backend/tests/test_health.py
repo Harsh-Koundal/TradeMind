@@ -69,7 +69,7 @@ def test_system_info_reports_phase_and_capabilities(api_client: TestClient) -> N
     assert body["execution_mode"] == "PAPER"
     assert body["supported_execution_modes"] == ["PAPER"]
     assert body["localhost_only"] is True
-    assert body["phase"] == "Phase 10 — Forward Testing"
+    assert body["phase"] == "Phase 11 — Personal Paper Handoff"
     caps = body["capabilities"]
     assert caps["paper_mode_only"] is True
     assert caps["market_data"] is True
