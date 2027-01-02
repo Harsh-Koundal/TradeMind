@@ -121,6 +121,8 @@ class CandlesResponse(BaseModel):
 
 
 class QuoteOut(BaseModel):
+    quote_id: UUID
+    instrument_id: UUID
     symbol: str
     exchange: str
     provider: str
@@ -441,6 +443,8 @@ def refresh_quotes(
         unfetched_symbols=list(result["unfetched_symbols"]),
         quotes=[
             QuoteOut(
+                quote_id=q.id,
+                instrument_id=q.instrument_id,
                 symbol=lookup[q.instrument_id].symbol,
                 exchange=lookup[q.instrument_id].exchange,
                 provider=q.provider,
@@ -485,6 +489,8 @@ def get_quotes(
     )
     return [
         QuoteOut(
+            quote_id=q.id,
+            instrument_id=q.instrument_id,
             symbol=inst.symbol,
             exchange=inst.exchange,
             provider=q.provider,

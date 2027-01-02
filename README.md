@@ -2,7 +2,7 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 8 — Automated PAPER engine (Redis, Celery & market-aware scheduling)**
+> **Phase 10 — Forward testing and manual strategy review**
 > All balances and transactions are strictly simulated (`PAPER` mode). Broker access remains read-only.
 
 ---
@@ -691,8 +691,70 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 8)
+## Explicit Non-Goals (Through Phase 10)
 
 The following are intentionally **not** implemented yet:
 - Broker order execution or real-money transactions (`LIVE` mode)
 - Multi-user authentication (single-user localhost-only foundation)
+
+## Phase 10 forward testing
+
+From `backend`, run `.venv/bin/alembic upgrade head` before restarting the local API.
+Revision `20270102_0009` adds two isolated tables. Check `/ready` and the
+forward endpoints in `/docs`. To roll back application code, retain the tables
+and archive journals before any downgrade, which deletes experiment data.
+No new settings are required.
+
+1. Configure read-only Angel One ingestion, verify the NSE holiday file for the
+   whole test period and select realistic existing PAPER fee, spread and
+   slippage settings in basis points. Defaults can be zero. Quote refresh and
+   `GET /api/v1/market-data/quotes` expose instrument and quote UUIDs.
+2. Send `POST /api/v1/forward-tests` with a body like the following, replacing
+   the instrument ID and illustrative review thresholds. Save the returned run_id.
+
+```json
+{
+  "instrument_id": "00000000-0000-4000-8000-000000000001",
+  "days": 75, "capital": "100000", "rule": "momentum-v1", "ai": "model-prompt-v3",
+  "max_drawdown_pct": "5", "min_reliability_pct": "95", "min_closed_trades": 3
+}
+```
+
+3. Starting tomorrow IST, submit one paired observation each scheduled NSE
+   session at a consistent time during market hours. Use
+   `POST /api/v1/forward-tests/{run_id}/sessions` with the latest fresh
+   Angel One quote ID and contemporaneous producer outputs.
+
+```json
+{
+  "quote_id": "00000000-0000-4000-8000-000000000002",
+  "rule": {"version": "momentum-v1", "action": "BUY", "reason": "signal active"},
+  "ai": {"version": "model-prompt-v3", "action": "HOLD", "reason": "low confidence"}
+}
+```
+
+The caller supplies BUY, SELL, HOLD or ERROR and a non-sensitive rationale.
+Use ERROR for unavailable producers. This API trusts producer attribution and
+does not schedule inference, train models or verify model provenance. Include
+an optional `ml` version at enrollment and matching `ml` decision each day for
+an independent third account. Version changes require a new run. Invalid
+requests and duplicate submissions return errors without changing the journal.
+
+4. GET the same sessions URL for the chronological audit trail. GET
+   `/api/v1/forward-tests/{run_id}` for the frozen plan and comparison.
+   Each account starts with equal virtual INR. The combined account requires
+   matching votes. Each can hold one long lot. Pending trades execute only at
+   the next scheduled session's observation and expire if missed. Fills use
+   adverse tick rounding, half spread and slippage plus fees. Costs include
+   price impact once. Taxes, dividends and corporate actions are excluded.
+   Remaining holdings are marked at the last observation without forced sale.
+   UP, DOWN and FLAT group interval net P&L and costs by the instrument's
+   change since the previous observation, including gaps. INITIAL is the first mark.
+
+Net return and peak drawdown use sampled equity after costs. Reliability is
+the percentage of due sessions with valid producer output, counting today's
+session when observed or closed. Disagreement is a valid outcome. After
+60–90 full calendar days, positive net return, sufficient closed trades,
+minimum reliability and the drawdown ceiling permit MANUAL_REVIEW only.
+Inspect missing sessions, costs and condition coverage before drawing conclusions.
+No review outcome changes execution settings or routes orders.

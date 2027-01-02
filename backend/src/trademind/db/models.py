@@ -758,3 +758,19 @@ class MonitoringAlertRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
+
+
+class ForwardRun(Base):
+    __tablename__ = "forward_runs"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    instrument_id: Mapped[UUID] = mapped_column(ForeignKey("instruments.id"))
+    plan: Mapped[str] = mapped_column(String)
+
+
+class ForwardSession(Base):
+    __tablename__ = "forward_sessions"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("forward_runs.id"), primary_key=True)
+    session_day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    journal: Mapped[str] = mapped_column(String)
