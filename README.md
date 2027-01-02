@@ -2,7 +2,7 @@
 
 Locally hosted, single-user algorithmic stock research and paper trading platform.
 
-> **Phase 5 — Historical replay and strategy comparisons**
+> **Phase 6 — Advisory AI research**
 > All balances and transactions are simulated. Broker access remains read-only.
 
 ---
@@ -23,6 +23,7 @@ TradeMind/
 │   ├── src/trademind/
 │   │   ├── asgi.py            # ASGI entrypoint (`trademind.asgi:app`)
 │   │   ├── main.py            # FastAPI app factory, middleware, security headers
+│   │   ├── ai/                # Research contracts, providers, cache and cost controls
 │   │   ├── core/              # Env validation, structured JSON logging, error handling
 │   │   ├── domain/            # ExecutionMode (PAPER only), Decimal Money/Quantity, models
 │   │   ├── market_data/       # Provider ABC, fixture, Angel One (read-only), NSE calendar, validation, retries
@@ -250,7 +251,7 @@ curl http://127.0.0.1:8000/api/v1/market-data/freshness
 cd backend
 # Apply migrations
 .venv/bin/alembic upgrade head
-# Only on a disposable database, as this loses backtest reports and tax attribution
+# Only on a disposable database, as this removes the AI budget history
 .venv/bin/alembic downgrade -1
 # Check current revision
 .venv/bin/alembic current
@@ -263,6 +264,7 @@ Database tables (all monetary columns fixed-precision `Numeric(18, 4)`, quantiti
 - Phase 3 (`20270101_0004`): `portfolio_ledger`, reservation and accounting columns on paper accounts and positions
 - Phase 4 (`20270101_0005`): order tracking, fill references, fees and kill switch
 - Phase 5 (`20270101_0006`): `backtest_runs` and separate transaction tax in `portfolio_ledger`
+- Phase 6 (`20270101_0007`): `ai_usage` for persistent daily cost reservations
 
 ## Virtual INR portfolio
 
@@ -495,6 +497,126 @@ risk limits, instrument rules and costs. A SHA-256 fingerprint identifies those
 inputs. Replays verify the fingerprint and versions, reuse the saved data and
 allocate fresh account and run IDs. Numeric results are decimal strings.
 
+## Phase 6 advisory AI research
+
+Back up the database and run `cd backend && .venv/bin/alembic upgrade head`
+before starting the updated backend. Verify revision `20270101_0007` and
+`GET /ready`. This creates one budget row per UTC day when a paid request is
+admitted. To disable inference, switch to `mock` and restart. Downgrading
+removes budget history, so leave paid calls disabled until the next UTC day
+or restore the counters from a consistent backup.
+
+### Try it offline
+
+Sync an INR instrument, import recent candles for its configured provider and
+refresh quotes. Send a request to `POST /api/v1/research/ai` with a positive
+quantity in shares. Use a registered strategy ID from `GET /api/v1/research/strategies`.
+
+```json
+{
+  "symbol": "INFY",
+  "exchange": "NSE",
+  "interval": "FIVE_MINUTE",
+  "strategy_id": "momentum_roc_rsi_volume",
+  "quantity": "1"
+}
+```
+
+The default mock returns HOLD without a network request. The response includes
+the timestamped snapshot, strategy action, version and configuration hash,
+provider and model, prompt and policy versions, cache status, risk result and
+final advisory action. The assessment can be null when the model is unavailable,
+the reply fails validation or there is insufficient active history. Invalid
+request bodies return 422. Unknown instruments and strategies return 404.
+
+### Provider setup
+
+These backend settings are passed through Compose. Restart the backend after
+changes. Keep the API local to a trusted single user. Only enable hosted
+inference when authorized to transmit the technical indicators and evidence.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AI_PROVIDER` | `mock` | Optional selection of `mock`, `ollama` or `openai` |
+| `AI_MODEL` | empty | Required for inference. Choose an exact versioned tag or dated model ID |
+| `AI_EVIDENCE_FILE` | empty | Optional backend path to a trusted JSON file, e.g. `/data/research.json` |
+| `AI_TIMEOUT_SECONDS` | `15` | Optional provider deadline and separate cache-lock wait limit, 1–90 seconds |
+| `AI_CACHE_SECONDS` | `60` | Optional process-local assessment lifetime, 0–300 seconds. Zero disables caching |
+| `OPENAI_API_KEY` | empty | Required for OpenAI only. Inject a backend secret at runtime |
+| `AI_DAILY_BUDGET_USD` | `0` | Shared daily USD reservation cap. Zero disables paid requests |
+| `AI_MAX_USD_PER_MILLION_TOKENS` | `0` | Required for OpenAI. Set to an upper bound on both input and output rates. Zero disables paid requests |
+
+**Ollama** — Install a local model with [structured output support](https://docs.ollama.com/capabilities/structured-outputs),
+assign a unique version tag such as `research:v1`, and set `AI_PROVIDER=ollama`
+and `AI_MODEL=research:v1`. Use a local-only server at
+`http://127.0.0.1:11434/api/chat`. The backend must share its network namespace.
+For a host Ollama instance, run the backend on the host. Container loopback
+belongs to the container. Avoid repointing version tags. Cloud and latest tags
+are rejected.
+
+**OpenAI** — Set `AI_PROVIDER=openai`, supply the key and a dated model ID
+supporting [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+in Chat Completions, and set both budget variables. Check the selected model's
+[pricing](https://openai.com/api/pricing/) before enabling it. Calls use the fixed
+OpenAI HTTPS endpoint with storage disabled. Each attempt reserves 37,632 tokens
+at the configured upper rate, rounded up to whole micro-USD. This covers up to
+32,768 input bytes, 4,096 tokens of framing allowance and 768 completion tokens.
+Reservations are atomic across workers and survive restarts. Failed calls retain
+their reservation. This is an application estimate dependent on configured rates.
+Keep separate provider-side spending controls in place.
+
+### Authorized publications
+
+The operator supplies published material. The application does not scrape news
+or accept source permissions in the API request. Mount the file read-only in
+the backend if using Compose. Below is a synthetic example of the file format.
+
+```json
+[
+  {
+    "id": "demo-filing-01",
+    "symbol": "DEMO",
+    "exchange": "NSE",
+    "kind": "disclosure",
+    "source": "issuer",
+    "published_at": "2026-12-01T09:00:00+05:30",
+    "text": "The issuer published its quarterly report.",
+    "allowed_providers": ["mock", "ollama"]
+  }
+]
+```
+
+Use `fundamental`, `news` or `disclosure`. Include units and reporting periods
+in fundamental summaries. Provide unique IDs, timezone-aware publication times
+and explicit permissions for each provider. Only include material whose provenance
+and redistribution rights you verified. Never put secrets or personal data here.
+The file is limited to 1 MiB and 1,000 rows. At most five published items per
+category enter the snapshot. Omitting the file leaves those categories empty.
+Invalid files and suspicious text cause HOLD. Text filtering is a precaution.
+The model cannot invoke tools, browse, access the database or submit orders.
+
+### Decision and safety rules
+
+`research-v1` separates system instructions from untrusted JSON evidence.
+Providers receive a bounded snapshot with completed technical data, timestamps
+and approved publications. Brokerage settings, portfolio state, quantity and
+execution interfaces stay outside the prompt. The HTTP adapters reject redirects,
+unexpected model versions, incomplete responses and tool calls.
+
+Strict Pydantic validation requires BUY, SELL or HOLD, one to five plain-text
+reasons, unique evidence IDs present in this snapshot, numeric uncertainty in
+[0, 1] and a future expiration within 15 minutes of snapshot time. Directional
+assessments must cite `technical`. Invalid or unavailable replies yield HOLD.
+
+`agreement-v1` requires an active deterministic strategy, matching direction
+and uncertainty at most 0.30. The earlier expiration controls. Every qualifying
+proposal passes through the same independent risk checks as a paper market
+order, including the kill switch, quote freshness, exposure, available funds
+and ownership. The preview rolls back and never submits an order. Failure yields
+HOLD. Up to 128 validated assessments are cached per process by model, provider,
+prompt version and evidence content, including source timestamps. Expired entries
+are never used and risk checks run again on cache hits.
+
 ## Running Tests & Checks
 
 ### Backend
@@ -518,9 +640,8 @@ npm run build
 
 ---
 
-## Explicit Non-Goals (Through Phase 5)
+## Explicit Non-Goals (Through Phase 6)
 
 The following are intentionally **not** implemented yet:
-- AI/LLM research pipelines
 - Broker order execution or real-money transactions (`LIVE` mode)
 - Multi-user authentication (single-user localhost-only foundation)

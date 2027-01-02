@@ -618,3 +618,12 @@ class BacktestRun(Base):
     fingerprint: Mapped[str] = mapped_column(String(64))
     inputs: Mapped[dict[str, object]] = mapped_column(JSON)
     results: Mapped[dict[str, object]] = mapped_column(JSON)
+
+
+class AIUsageRecord(Base):
+    """Atomic cumulative upper-bound API spend in micro-USD per UTC day."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (CheckConstraint("reserved_micros >= 0", name="usage_nonnegative"),)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    reserved_micros: Mapped[int] = mapped_column(BigInteger)

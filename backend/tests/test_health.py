@@ -62,7 +62,7 @@ def test_readiness_endpoint_503_when_database_unavailable(tmp_path: Path) -> Non
         engine.dispose()
 
 
-def test_system_info_reports_phase0_capabilities(api_client: TestClient) -> None:
+def test_system_info_reports_phase6_capabilities(api_client: TestClient) -> None:
     resp = api_client.get("/api/v1/system/info")
     assert resp.status_code == 200
     body = resp.json()
@@ -73,6 +73,6 @@ def test_system_info_reports_phase0_capabilities(api_client: TestClient) -> None
     assert caps["paper_mode_only"] is True
     assert caps["market_data"] is True
     assert caps["strategies"] is True
-    assert caps["ai_research"] is False
+    assert caps["ai_research"] is True
     assert caps["broker_execution"] is False
     assert caps["live_trading"] is False

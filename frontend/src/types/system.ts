@@ -26,7 +26,7 @@ export interface PlatformCapabilities {
   localhost_only_default: boolean
   market_data: boolean
   strategies: boolean
-  ai_research: false
+  ai_research: boolean
   broker_execution: false
   live_trading: false
 }

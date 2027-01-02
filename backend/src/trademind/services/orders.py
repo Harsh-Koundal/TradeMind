@@ -182,53 +182,63 @@ class OrderManagementSystem:
             else None,
         )
 
+    def _prepare(self, request: OrderRequest) -> tuple[Order, Decimal]:
+        if self.account.kill_switch:
+            raise ConflictError("KILL_SWITCH")
+        if self.db.scalar(select(Order.id).where(Order.client_order_id == request.client_order_id)):
+            raise ConflictError("DUPLICATE_ORDER")
+        if len(self.active) >= MAX_ACTIVE:
+            raise ConflictError("ACTIVE_ORDER_LIMIT")
+        expiry = utc(request.expires_at) if request.expires_at else self.now + timedelta(days=1)
+        if expiry <= self.now:
+            raise ConflictError("EXPIRED")
+        key = request.instrument_id
+        mapping = self._mapping(key)
+        if not mapping:
+            raise NotFoundError("Active mapped INR instrument required.")
+        quote = self.db.scalar(
+            select(Quote)
+            .where(Quote.instrument_id == key, Quote.provider == self.provider)
+            .order_by(Quote.fetched_at.desc(), Quote.id.desc())
+            .limit(1)
+        )
+        if not quote or not self._fresh(quote):
+            raise ConflictError("STALE_QUOTE")
+        order = Order(
+            id=uuid4(),
+            account_id=ACCOUNT_ID,
+            provider=self.provider,
+            currency="INR",
+            execution_mode="PAPER",
+            status="PENDING",
+            created_at=self.now,
+            event_cursor=self.now,
+            expires_at=expiry,
+            filled_quantity=ZERO,
+            reserved_cash=ZERO,
+            reserved_shares=ZERO,
+            **request.model_dump(exclude={"expires_at"}),
+        )
+        buy = order.side == "BUY"
+        price = order.limit_price or self.adapter.price(quote.ltp, mapping.tick_size, buy)
+        fee = self.adapter.fee(price, order.quantity, mapping.lot_size)
+        cost = price * order.quantity + (fee if buy else -fee)
+        reason = self._check(order, quote, mapping, order.quantity, cost)
+        if reason:
+            raise ConflictError(reason)
+        return order, cost
+
+    def preview(self, request: OrderRequest) -> None:
+        """Run submission checks and discard even incidental expiry/account changes."""
+        with self._transaction():
+            self._prepare(request)
+            self.db.rollback()
+
     def submit(self, request: OrderRequest) -> OrderView:
         with self._transaction():
-            if self.account.kill_switch:
-                raise ConflictError("KILL_SWITCH")
-            if self.db.scalar(
-                select(Order.id).where(Order.client_order_id == request.client_order_id)
-            ):
-                raise ConflictError("DUPLICATE_ORDER")
-            if len(self.active) >= MAX_ACTIVE:
-                raise ConflictError("ACTIVE_ORDER_LIMIT")
-            expiry = utc(request.expires_at) if request.expires_at else self.now + timedelta(days=1)
-            if expiry <= self.now:
-                raise ConflictError("EXPIRED")
-            key = request.instrument_id
-            mapping = self._mapping(key)
-            if not mapping:
-                raise NotFoundError("Active mapped INR instrument required.")
-            quote = self.db.scalar(
-                select(Quote)
-                .where(Quote.instrument_id == key, Quote.provider == self.provider)
-                .order_by(Quote.fetched_at.desc(), Quote.id.desc())
-                .limit(1)
-            )
-            if not quote or not self._fresh(quote):
-                raise ConflictError("STALE_QUOTE")
-            order = Order(
-                id=uuid4(),
-                account_id=ACCOUNT_ID,
-                provider=self.provider,
-                currency="INR",
-                execution_mode="PAPER",
-                status="PENDING",
-                created_at=self.now,
-                event_cursor=self.now,
-                expires_at=expiry,
-                filled_quantity=ZERO,
-                reserved_cash=ZERO,
-                reserved_shares=ZERO,
-                **request.model_dump(exclude={"expires_at"}),
-            )
+            order, cost = self._prepare(request)
+            key = order.instrument_id
             buy = order.side == "BUY"
-            price = order.limit_price or self.adapter.price(quote.ltp, mapping.tick_size, buy)
-            fee = self.adapter.fee(price, order.quantity, mapping.lot_size)
-            cost = price * order.quantity + (fee if buy else -fee)
-            reason = self._check(order, quote, mapping, order.quantity, cost)
-            if reason:
-                raise ConflictError(reason)
             self.db.add(order)
             if buy:
                 order.reserved_cash = cost

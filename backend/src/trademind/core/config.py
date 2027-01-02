@@ -50,6 +50,17 @@ class Settings(BaseSettings):
 
     EXECUTION_MODE: ExecutionMode = ExecutionMode.PAPER
 
+    AI_PROVIDER: Literal["mock", "ollama", "openai"] = "mock"
+    AI_MODEL: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9_.:/-]*$")
+    AI_EVIDENCE_FILE: str = ""
+    AI_TIMEOUT_SECONDS: float = Field(default=15, ge=1, le=90)
+    AI_CACHE_SECONDS: int = Field(default=60, ge=0, le=300)
+    AI_DAILY_BUDGET_USD: Decimal = Field(default=Decimal(0), ge=0, le=10000, decimal_places=6)
+    AI_MAX_USD_PER_MILLION_TOKENS: Decimal = Field(
+        default=Decimal(0), ge=0, le=10000, decimal_places=6
+    )
+    OPENAI_API_KEY: SecretStr | None = None
+
     PAPER_MAX_EXPOSURE_INR: MoneyAmount = Field(default=Decimal("100000"), gt=0)
     PAPER_MAX_SYMBOL_INR: MoneyAmount = Field(default=Decimal("25000"), gt=0)
     PAPER_MAX_LOSS_INR: MoneyAmount = Field(default=Decimal("1000"), gt=0)

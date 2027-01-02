@@ -9,6 +9,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 
+from trademind.ai.gateway import Gateway, build_provider
+from trademind.ai.providers import AIProvider
 from trademind.api.router import api_v1_router
 from trademind.api.routes.health import health_router
 from trademind.core.config import Settings, get_settings
@@ -28,6 +30,7 @@ def create_app(
     *,
     engine: Engine | None = None,
     market_data_provider: MarketDataProvider | None = None,
+    ai_provider: AIProvider | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -80,7 +83,7 @@ def create_app(
         version=resolved_settings.APP_VERSION,
         description=(
             "Locally hosted, single-user algorithmic stock research and paper trading "
-            "platform foundation (Phase 2 — deterministic TA & research strategies, PAPER mode only)."
+            "platform (Phase 6 — advisory AI research, PAPER mode only)."
         ),
         lifespan=lifespan,
     )
@@ -92,6 +95,7 @@ def create_app(
     app.state.market_data_provider = resolved_provider
     app.state.market_data_service = market_data_service
     app.state.research_service = research_service
+    app.state.ai_gateway = Gateway(ai_provider or build_provider(resolved_settings))
 
     if resolved_settings.CORS_ORIGINS:
         app.add_middleware(
