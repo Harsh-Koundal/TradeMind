@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tests.conftest import make_alembic_config
+from tests.trend_data import bullish_closes
 from trademind.db.models import (
     InstrumentRecord,
     OHLCVCandleRecord,
@@ -117,11 +118,7 @@ def test_research_api_end_to_end_flow(
 ) -> None:
     engine, _ = migrated_sqlite_engine
     start = datetime(2026, 10, 1, 3, 45, tzinfo=UTC)
-    up_closes = []
-    price = Decimal("100.00")
-    for i in range(50):
-        price += Decimal("1.00") if i % 4 != 3 else Decimal("-0.80")
-        up_closes.append(price)
+    up_closes = bullish_closes(50)
 
     with Session(engine) as session:
         _seed_candles(session, symbol="TRENDCO", closes=up_closes, start=start)
@@ -180,16 +177,16 @@ def test_research_api_end_to_end_flow(
     assert cand["order_execution_enabled"] is False
     assert cand["id"] is not None
 
-    # 4. List signals — active at as_of, expired 3 days later
+    # 4. List signals — active at as_of, expired 5 days later
     list_active = api_client.get(
-        f"/api/v1/research/signals?include_expired=false&as_of={as_of_iso}"
+        "/api/v1/research/signals", params={"include_expired": False, "as_of": as_of_iso}
     )
     assert list_active.status_code == 200
     assert len(list_active.json()) == 1
 
     future_check = (as_of_dt + timedelta(days=5)).isoformat()
     list_no_expired = api_client.get(
-        f"/api/v1/research/signals?include_expired=false&as_of={future_check}"
+        "/api/v1/research/signals", params={"include_expired": False, "as_of": future_check}
     )
     assert list_no_expired.status_code == 200
     assert len(list_no_expired.json()) == 0

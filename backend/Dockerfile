@@ -17,6 +17,9 @@ COPY alembic ./alembic
 
 RUN pip install --no-cache-dir . && chown -R trademind:trademind /app
 
+# Resolve the same source tree as Alembic so readiness can locate /app/alembic.ini.
+ENV PYTHONPATH=/app/src
+
 USER trademind
 
 EXPOSE 8000

@@ -5,11 +5,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from trademind.api.deps import get_app_settings, get_db_session
 from trademind.core.config import Settings
 from trademind.services.orders import OrderManagementSystem
-from sqlalchemy.orm import Session
 
 risk_router = APIRouter(prefix="/risk", tags=["risk"])
 

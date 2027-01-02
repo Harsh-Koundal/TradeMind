@@ -81,7 +81,7 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-white">TradeMind AI</h1>
               <StatusBadge label="Paper Mode Only" tone="paper" />
-              <StatusBadge label="Phase 8" tone="neutral" />
+              {snapshot && <StatusBadge label={snapshot.systemInfo.phase.replace(/ — .*/, '')} tone="neutral" />}
             </div>
             <p className="mt-2 text-sm text-slate-400">
               Locally hosted, single-user algorithmic stock research and paper trading platform

@@ -18,17 +18,16 @@ export function OrdersPage() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setError(null)
-    try {
-      const [o, inst] = await Promise.all([tradingApi.listOrders(100), tradingApi.listInstruments('', 100)])
+  const load = useCallback(() => {
+    return Promise.all([tradingApi.listOrders(100), tradingApi.listInstruments('', 100)]).then(([o, inst]) => {
+      setError(null)
       setOrders(o)
       setInstruments(inst.items)
-      if (!instrumentId && inst.items[0]) setInstrumentId(inst.items[0].id)
-    } catch (err) {
+      setInstrumentId((current) => current || inst.items[0]?.id || '')
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : 'Failed to load orders.')
-    }
-  }, [instrumentId])
+    })
+  }, [])
 
   useEffect(() => {
     void load()
@@ -88,9 +87,7 @@ export function OrdersPage() {
   const toggleFills = async (orderId: string) => {
     if (selectedFills[orderId]) {
       setSelectedFills((prev) => {
-        const next = { ...prev }
-        delete next[orderId]
-        return next
+        return Object.fromEntries(Object.entries(prev).filter(([id]) => id !== orderId))
       })
       return
     }

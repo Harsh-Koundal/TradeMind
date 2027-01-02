@@ -62,13 +62,14 @@ def test_readiness_endpoint_503_when_database_unavailable(tmp_path: Path) -> Non
         engine.dispose()
 
 
-def test_system_info_reports_phase6_capabilities(api_client: TestClient) -> None:
+def test_system_info_reports_phase_and_capabilities(api_client: TestClient) -> None:
     resp = api_client.get("/api/v1/system/info")
     assert resp.status_code == 200
     body = resp.json()
     assert body["execution_mode"] == "PAPER"
     assert body["supported_execution_modes"] == ["PAPER"]
     assert body["localhost_only"] is True
+    assert body["phase"] == "Phase 10 — Forward Testing"
     caps = body["capabilities"]
     assert caps["paper_mode_only"] is True
     assert caps["market_data"] is True

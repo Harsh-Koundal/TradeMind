@@ -1,5 +1,5 @@
 import { RefreshCw, Search } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { tradingApi } from '../api/trading'
 import { DemoDataBanner } from '../components/DemoDataBanner'
 import { ErrorBanner } from '../components/ErrorBanner'
@@ -22,20 +22,23 @@ export function WatchlistPage({ liveQuotes, providerName, onOpenChart }: Watchli
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const load = useCallback(async (search = '') => {
-    setError(null)
-    try {
-      const [instRes, qRes] = await Promise.all([
-        tradingApi.listInstruments(search, 100),
-        tradingApi.getQuotes(),
-      ])
+  const latestRequest = useRef(0)
+  const load = useCallback((search = '') => {
+    const request = ++latestRequest.current
+    return Promise.all([
+      tradingApi.listInstruments(search, 100),
+      tradingApi.getQuotes(),
+    ]).then(([instRes, qRes]) => {
+      if (request !== latestRequest.current) return
+      setError(null)
       setInstruments(instRes.items)
       setQuotes(qRes)
-    } catch (err) {
+    }).catch((err: unknown) => {
+      if (request !== latestRequest.current) return
       setError(err instanceof Error ? err.message : 'Failed to load watchlist.')
-    } finally {
-      setLoading(false)
-    }
+    }).finally(() => {
+      if (request === latestRequest.current) setLoading(false)
+    })
   }, [])
 
   useEffect(() => {

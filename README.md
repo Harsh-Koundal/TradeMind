@@ -11,7 +11,7 @@ Locally hosted, single-user algorithmic stock research and paper trading platfor
 
 ```text
 TradeMind/
-├── docker-compose.yaml        # Docker Compose stack: postgres, backend, frontend
+├── docker-compose.yaml        # Docker Compose stack with PostgreSQL, Redis, API, workers and UI
 ├── .env.example               # Documented environment variables (no real secrets)
 ├── backend/                   # Python 3.12 + FastAPI + SQLAlchemy 2.0 + Alembic + Pytest
 │   ├── Dockerfile
@@ -81,10 +81,10 @@ cp .env.example .env
 openssl rand -hex 24
 ```
 
-2. Build and start all three services (`postgres`, `backend`, `frontend`):
+2. Build and start all six services (`postgres`, `redis`, `backend`, `celery-worker`, `celery-beat`, `frontend`). Keep automation disabled for fixture testing.
 
 ```bash
-docker compose up --build -d
+docker compose up --build -d --wait
 ```
 
 3. Verify services and health endpoints:
@@ -95,6 +95,8 @@ curl http://127.0.0.1:8000/health
 curl http://127.0.0.1:8000/ready
 curl http://127.0.0.1:8000/api/v1/system/info
 ```
+
+Check that all six services are healthy, `/ready` returns HTTP 200 with migrations at head, and system info reports Phase 10 in PAPER mode. The backend image uses `/app/src` for both Alembic and application imports. Rebuild all backend services together after dependency changes.
 
 4. Open the frontend at `http://127.0.0.1:5173`.
 
@@ -323,7 +325,7 @@ ownership. Prefer a forward fix after trading.
 Keep the API on localhost. The OMS only reads stored quotes and instrument mappings.
 Sync instruments and refresh quotes through the existing market data API. Submit a
 paper order with a fresh quote, refresh quotes again, then call `POST /api/v1/orders/process`.
-There is no background worker. No provider credentials are needed for fixture data.
+Manual processing works with automation disabled. No provider credentials are needed for fixture data.
 Closed-session fixture quotes can be too old to trade.
 
 | Method | Route under `/api/v1/orders` | Behavior |

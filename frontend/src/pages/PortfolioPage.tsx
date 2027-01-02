@@ -14,15 +14,14 @@ export function PortfolioPage({ livePortfolio }: PortfolioPageProps) {
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setError(null)
-    try {
-      const [p, l] = await Promise.all([tradingApi.getPortfolio(), tradingApi.getLedger(50)])
+  const load = useCallback(() => {
+    return Promise.all([tradingApi.getPortfolio(), tradingApi.getLedger(50)]).then(([p, l]) => {
+      setError(null)
       setPortfolio(p)
       setLedger(l)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : 'Failed to load paper portfolio.')
-    }
+    })
   }, [])
 
   useEffect(() => {

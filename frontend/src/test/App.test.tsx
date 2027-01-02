@@ -26,7 +26,7 @@ const mockInfo: SystemInfoResponse = {
   app_name: 'TradeMind AI',
   version: '0.1.0',
   environment: 'development',
-  phase: 'Phase 8 — Automation & Workers',
+  phase: 'Phase 10 — Forward Testing',
   execution_mode: 'PAPER',
   supported_execution_modes: ['PAPER'],
   default_base_currency: 'USD',
@@ -73,6 +73,7 @@ describe('App', () => {
       expect(screen.getByText('Ready')).toBeInTheDocument()
     })
 
+    expect(screen.getByText('Phase 10')).toBeInTheDocument()
     expect(screen.getByText('Paper Mode Only')).toBeInTheDocument()
     expect(screen.getByText('Database connection is healthy.')).toBeInTheDocument()
     expect(screen.getByText('Live real-money trading')).toBeInTheDocument()

@@ -106,7 +106,7 @@ def create_app(
         version=resolved_settings.APP_VERSION,
         description=(
             "Locally hosted, single-user algorithmic stock research and paper trading "
-            "platform (Phase 8 — automated PAPER engine, Redis/Celery workers)."
+            "platform (Phase 10 — PAPER forward testing and manual review)."
         ),
         lifespan=lifespan,
     )

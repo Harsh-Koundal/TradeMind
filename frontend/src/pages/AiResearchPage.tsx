@@ -15,18 +15,17 @@ export function AiResearchPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setError(null)
-    try {
-      const [strats, sigs] = await Promise.all([
-        tradingApi.listStrategies(),
-        tradingApi.listSignals(50),
-      ])
+  const load = useCallback(() => {
+    return Promise.all([
+      tradingApi.listStrategies(),
+      tradingApi.listSignals(50),
+    ]).then(([strats, sigs]) => {
+      setError(null)
       setStrategies(strats)
       setSignals(sigs)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : 'Failed to load research history.')
-    }
+    })
   }, [])
 
   useEffect(() => {

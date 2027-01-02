@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { tradingApi } from '../api/trading'
 import { CandlestickChart } from '../components/charts/CandlestickChart'
 import { DemoDataBanner } from '../components/DemoDataBanner'
@@ -22,7 +22,12 @@ const INTERVALS: CandleInterval[] = [
 ]
 
 export function ChartsPage({ initialSymbol, providerName }: ChartsPageProps) {
+  const [previousSymbol, setPreviousSymbol] = useState(initialSymbol)
   const [symbol, setSymbol] = useState(initialSymbol || 'RELIANCE')
+  if (initialSymbol !== previousSymbol) {
+    setPreviousSymbol(initialSymbol)
+    setSymbol(initialSymbol || 'RELIANCE')
+  }
   const [interval, setInterval] = useState<CandleInterval>('ONE_DAY')
   const [candles, setCandles] = useState<CandleBar[]>([])
   const [indicators, setIndicators] = useState<IndicatorSnapshot | null>(null)
@@ -33,25 +38,24 @@ export function ChartsPage({ initialSymbol, providerName }: ChartsPageProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async (sym: string, iv: CandleInterval) => {
-    setError(null)
-    try {
-      const [cRes, indRes] = await Promise.all([
-        tradingApi.getCandles(sym, iv, 180),
-        tradingApi.computeIndicators(sym, iv),
-      ])
+  const latestRequest = useRef(0)
+  const load = useCallback((sym: string, iv: CandleInterval) => {
+    const request = ++latestRequest.current
+    return Promise.all([
+      tradingApi.getCandles(sym, iv, 180),
+      tradingApi.computeIndicators(sym, iv),
+    ]).then(([cRes, indRes]) => {
+      if (request !== latestRequest.current) return
+      setError(null)
       setCandles(cRes.candles)
       setIndicators(indRes)
-    } catch (err) {
+    }).catch((err: unknown) => {
+      if (request !== latestRequest.current) return
       setCandles([])
       setIndicators(null)
       setError(err instanceof Error ? err.message : 'Unable to load chart data.')
-    }
+    })
   }, [])
-
-  useEffect(() => {
-    setSymbol(initialSymbol || 'RELIANCE')
-  }, [initialSymbol])
 
   useEffect(() => {
     void load(symbol, interval)

@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from tests.trend_data import bullish_closes
 from trademind.domain.enums import CandleInterval
 from trademind.research.models import (
     CompletedCandleBar,
@@ -44,7 +45,7 @@ def _series_bars(
 
 
 def _gentle_uptrend(count: int = 50) -> list[Decimal]:
-    # Mix small pullbacks so RSI stays strong (< 75) while EMAs & MACD turn bullish.
+    # Small pullbacks can leave RSI above the trend strategy overheat threshold.
     closes: list[Decimal] = []
     price = Decimal("100.00")
     for i in range(count):
@@ -56,23 +57,25 @@ def _gentle_uptrend(count: int = 50) -> list[Decimal]:
     return closes
 
 
-def _gentle_downtrend(count: int = 50) -> list[Decimal]:
-    closes: list[Decimal] = []
-    price = Decimal("200.00")
-    for i in range(count):
-        if i % 4 == 3:
-            price += Decimal("0.80")
-        else:
-            price -= Decimal("1.00")
-        closes.append(price)
-    return closes
+def test_overheated_uptrend_is_held_despite_positive_macd() -> None:
+    bars = _series_bars(_gentle_uptrend(55))
+    candidate = TrendFollowingStrategy().evaluate(
+        symbol="RELIANCE",
+        exchange="NSE",
+        interval=CandleInterval.ONE_DAY,
+        candles=bars,
+        as_of_utc=bars[-1].close_time,
+    )
+    assert candidate.indicators.rsi > 75
+    assert candidate.indicators.macd.histogram > 0
+    assert candidate.action == SignalAction.HOLD
 
 
 def test_trend_following_buy_sell_insufficient_and_expiry() -> None:
     strategy = TrendFollowingStrategy()
     assert strategy.version == "1.0.0"
 
-    up_bars = _series_bars(_gentle_uptrend(55))
+    up_bars = _series_bars(bullish_closes(55))
     as_of = up_bars[-1].close_time + timedelta(minutes=30)
     buy_cand = strategy.evaluate(
         symbol="RELIANCE",
@@ -99,7 +102,7 @@ def test_trend_following_buy_sell_insufficient_and_expiry() -> None:
     assert expired_cand.status == SignalStatus.EXPIRED
 
     # Downtrend -> SELL
-    down_bars = _series_bars(_gentle_downtrend(55))
+    down_bars = _series_bars([Decimal("300") - close for close in bullish_closes(55)])
     sell_cand = strategy.evaluate(
         symbol="RELIANCE",
         exchange="NSE",
@@ -204,7 +207,7 @@ def test_momentum_strategy_with_volume_and_relative_strength() -> None:
 
 
 def test_screener_matches_valid_and_skips_insufficient_data() -> None:
-    up_bars = _series_bars(_gentle_uptrend(50), volumes=[150_000] * 50)
+    up_bars = _series_bars(bullish_closes(50), volumes=[150_000] * 50)
     criteria = ScreenCriteria(
         min_completed_candles=35,
         require_above_ema_slow=True,

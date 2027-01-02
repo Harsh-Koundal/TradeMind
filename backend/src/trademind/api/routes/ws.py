@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -101,7 +102,5 @@ async def dashboard_stream(websocket: WebSocket) -> None:
         return
     except Exception:
         logger.exception("WebSocket dashboard stream terminated unexpectedly")
-        try:
+        with suppress(Exception):
             await websocket.close(code=1011)
-        except Exception:
-            pass
